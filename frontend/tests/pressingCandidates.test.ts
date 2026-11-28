@@ -204,6 +204,33 @@ describe('pressing candidate evidence', () => {
     expect(textOf(preview())).toBe('No confirmed differences in the available facts.');
   });
 
+  it('leads with the matched runout even when both source lists put it third', async () => {
+    const summary = { catalogNumber: 'SAME-41', format: 'Vinyl · LP' };
+    getPressingDetails.mockImplementation(async id => ({ pressing: { ...summary, matrixRunouts: [
+      { value: 'COMMON-A', description: 'Side A' },
+      { value: 'COMMON-B', description: 'Side B' },
+      { value: `ETCH-C-${id}`, description: id === 501 ? 'Runout C' : 'Runout side C' },
+    ] } }));
+    await act(async () => {
+      renderer = create(createElement(CandidatePicker, {
+        choices: [{ releaseId: 501, pressing: summary }, { releaseId: 502, pressing: summary }], onSelect: vi.fn(),
+      }));
+    });
+    await toggleComparison();
+    const row = renderer!.root.findByType('table').findByType('tbody').findAllByType('tr')[0];
+    expect(textOf(row.findByType('th'))).toBe('Runout · Side CDiffers');
+    for (const [index, cell] of row.findAllByType('td').entries()) {
+      const [visible, other] = cell.findAllByType('ul');
+      const disclosure = cell.findByType('details');
+      expect(textOf(visible)).toContain(`ETCH-C-${501 + index}`);
+      expect(textOf(other)).toBe('COMMON-ASide ACOMMON-BSide B');
+      expect(disclosure.findByType('ul')).toBe(other);
+      expect(disclosure.props.open).toBeUndefined();
+    }
+    expect(textOf(radioLabels()[0])).toContain('Runout · Side C · ETCH-C-501');
+    expect(textOf(radioLabels()[1])).toContain('Runout · Side C · ETCH-C-502');
+  });
+
   it('scopes shared numbers and partial results before the choices and distinguishes Discogs markets', async () => {
     const more = 'https://www.discogs.com/search/?q=Artist+Album+S-5233&type=release';
     const onSelect = vi.fn();
