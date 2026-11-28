@@ -63,6 +63,7 @@ export function SaveDestinationActions({
   const destination = pending && pending !== 'move' ? pending : chosenShelf ?? preferred;
   const statusId = useId();
   const guidanceId = useId();
+  const destinationId = useId();
   const compareButton = useRef<HTMLButtonElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const blocked = !!pending || !!disabled || !!openingSaved;
@@ -75,7 +76,7 @@ export function SaveDestinationActions({
   const savedShelfNames = [...new Set(matches.map(copy => shelfNames[copy.status]))];
   const matchedShelves = savedShelfNames.length ? savedShelfNames.join(' and ') : existingStatus && shelfNames[existingStatus];
   const savedPressing = matches.length === 1 ? savedPressingLabel(matches[0]) : undefined;
-  const reviewAction = existingStatus ? 'Compare with saved album' : catalogLabel ? 'Review pressing' : 'Choose a pressing to add';
+  const reviewAction = existingStatus ? 'Compare with saved album' : 'Review pressing';
   const reviewLabel = `${reviewAction} · ${catalogLabel ?? albumTitle}`;
   const canReviewSaved = !!onOpenSaved && matches.length > 0;
   const canReviewNew = !!(catalogLabel ? onReviewPressings : onReviewNewPressings);
@@ -109,7 +110,7 @@ export function SaveDestinationActions({
       ? `Saved Discogs release ${matches[0].discogs_id}` : 'Saved pressing unconfirmed';
     const guidance = !existingStatus ? (sharedDestination ? (reviewIsPrimary ? `You can identify the pressing later.` : undefined) : newSaveGuidance)
       : titleOnly && (!savedHere || (canCompare && onSavePressing)) ? savedTitleGuidance : undefined;
-    const actionDescription = [existingStatus && statusId, guidance && guidanceId].filter(Boolean).join(' ');
+    const actionDescription = [existingStatus && statusId, reviewIsPrimary && destinationId, !reviewIsPrimary && guidance && guidanceId].filter(Boolean).join(' ');
     const compare = () => setComparing(true);
     return (
       <div className="rh-destination-actions grid min-w-0 gap-1">
@@ -117,13 +118,13 @@ export function SaveDestinationActions({
           {existingStatus && <>{savedLabel}{titleOnly && savedPressing && ` · ${savedEdition}`}</>}
         </p>
         {!existingStatus && !sharedDestination && <SaveShelfSelect value={destination} onChange={setChosenShelf} albumTitle={albumTitle} disabled={blocked} />}
-        {guidance && <p id={guidanceId} className="rh-album-level-hint">{guidance}</p>}
+        {guidance && !reviewIsPrimary && <p id={guidanceId} className="rh-album-level-hint">{guidance}</p>}
         {/* The Add control becomes the saved-record action on the same DOM node. */}
         <button type="button" data-catalog-primary ref={element => {
           addButton.current = element;
           if (compareFirst) compareButton.current = element;
         }}
-          className={existingStatus ? 'rh-lookup-link text-left' : reviewIsPrimary ? 'rh-primary-action px-2 py-1.5 text-sm font-semibold'
+          className={existingStatus ? 'rh-lookup-link text-left' : reviewIsPrimary ? 'rh-primary-action flex flex-wrap items-baseline justify-between gap-x-2 px-2 py-1.5 text-left text-sm font-semibold'
             : 'min-h-11 rounded-lg border border-gray-300 bg-gray-100 px-2 py-1.5 text-xs font-semibold text-gray-900 hover:bg-gray-50'}
           aria-label={compareFirst || reviewIsPrimary ? reviewLabel : `${primaryLabel} · ${canOpen ? savedRecordLabel : catalogLabel}`}
           aria-describedby={actionDescription || undefined}
@@ -137,10 +138,12 @@ export function SaveDestinationActions({
             else if (canOpen) void onOpenSaved(savedId, event.currentTarget);
           }}>
           {primaryLabel}
+          {reviewIsPrimary && <span id={destinationId} className="text-xs font-medium">Save to {name}</span>}
         </button>
         {reviewIsPrimary && <button type="button" className="rh-lookup-link text-left" aria-disabled={blocked}
           aria-label={`Save album only to ${name} · ${catalogLabel}`} aria-busy={pending === destination} aria-describedby={guidance ? guidanceId : undefined}
           onClick={event => { if (!blocked) onSelect(destination, event?.currentTarget); }}>{pending === destination ? `Adding to ${name}…` : `Save album only to ${name}`}</button>}
+        {guidance && reviewIsPrimary && <p id={guidanceId} className="rh-album-level-hint">{guidance}</p>}
         {canCompare && !compareFirst && <button ref={compareButton} type="button" className="rh-lookup-link text-left"
           aria-disabled={blocked} aria-haspopup="dialog" aria-label={reviewLabel} aria-describedby={guidance ? guidanceId : undefined}
           onClick={() => { if (!blocked) compare(); }}>{reviewAction}</button>}
@@ -187,23 +190,23 @@ export function SaveDestinationActions({
     const unavailable = !action || blocked;
     const busy = !!action && pending === action;
     const canReview = action === shelf && !!onReviewNewPressings;
-    const label = canReview ? `Save without pressing to ${name}` : action ? `${moving ? 'Move' : 'Add'} to ${name}` : `Saved in ${name}`;
+    const label = canReview ? `Save album only to ${name}` : action ? `${moving ? 'Move' : 'Add'} to ${name}` : `Saved in ${name}`;
     const matchReason = existingMatch === 'release' ? 'Matched by Discogs release' : 'Matched by barcode';
     const accessibleLabel = canReview ? `${label} · ${albumTitle}` : action
       ? `${moving ? 'Move' : 'Add'} ${albumTitle} to ${name}`
       : `${albumTitle}: ${label}`;
-    const color = !action
-      ? 'border-gray-300 text-gray-600'
+    const color = !action || canReview
+      ? 'border-gray-300 text-gray-600 hover:bg-gray-50'
       : moving || shelf === destination
         ? 'rh-filled-action border-transparent bg-purple-600 hover:bg-purple-700'
         : 'border-gray-300 bg-gray-100 text-gray-900 hover:bg-gray-50';
 
     return (
       <div key={shelf} className="grid gap-1">
-        {canReview && <button type="button" className="rh-lookup-link text-left" aria-haspopup="dialog" aria-disabled={blocked}
-          aria-label={`${reviewLabel} · ${name}`} aria-describedby={guidanceId} onClick={event => {
+        {canReview && <button type="button" className="rh-primary-action flex flex-wrap items-baseline justify-between gap-x-2 px-2 py-1.5 text-left text-sm font-semibold"
+          aria-haspopup="dialog" aria-disabled={blocked} aria-label={`${reviewLabel} · ${name}`} aria-describedby={guidanceId} onClick={event => {
             if (!blocked) onReviewNewPressings(shelf, event.currentTarget);
-          }}>{reviewAction}</button>}
+          }}>{reviewAction}<span className="text-xs font-medium">Save to {name}</span></button>}
         <button
           ref={shelf === destination && action === destination ? addButton : undefined}
           type="button"

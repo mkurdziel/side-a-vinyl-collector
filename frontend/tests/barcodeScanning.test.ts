@@ -229,7 +229,7 @@ describe('barcode lookup requests', () => {
     await mount(createElement(BarcodeScanner, props));
     await act(async () => renderer!.root.findByType('input').props.onChange({ target: { value: '0602537340436' } }));
     await act(async () => renderer!.root.findByType('form').props.onSubmit({ preventDefault: vi.fn() }));
-    await act(async () => renderer!.root.findByProps({ 'aria-label': 'Save without pressing to Collection · Dummy' }).props.onClick());
+    await act(async () => renderer!.root.findByProps({ 'aria-label': 'Save album only to Collection · Dummy' }).props.onClick());
     const next = renderer!.root.findAllByType('button').find(button => button.children.join('') === 'Scan next')!;
     await act(async () => next.props.onClick());
     expect(quagga.init).not.toHaveBeenCalled();
@@ -258,7 +258,7 @@ describe('barcode lookup requests', () => {
 
     const destination = renderer!.root.findByProps({ 'aria-label': 'Save to · Dummy' });
     expect(destination.props.value).toBe('wishlist');
-    const addButton = renderer!.root.findByProps({ 'aria-label': 'Save without pressing to Wishlist · Dummy' });
+    const addButton = renderer!.root.findByProps({ 'aria-label': 'Save album only to Wishlist · Dummy' });
     await act(async () => {
       addButton.props.onClick();
       addButton.props.onClick();
@@ -303,7 +303,7 @@ describe('barcode lookup requests', () => {
     await act(async () => quagga.onDetected.mock.calls[0]![0](result));
     const opener = { isConnected: true };
     await act(async () => renderer!.root.findByProps({ 'aria-label': 'Save to · Dummy' }).props.onChange({ target: { value: 'wishlist' } }));
-    await act(async () => renderer!.root.findByProps({ 'aria-label': 'Choose a pressing to add · Dummy · Wishlist' })
+    await act(async () => renderer!.root.findByProps({ 'aria-label': 'Review pressing · Dummy · Wishlist' })
       .props.onClick({ currentTarget: opener }));
     const picker = renderer!.root.findByType('form');
     const submit = () => act(async () => picker.props.onSubmit({ preventDefault: vi.fn() }));
@@ -343,13 +343,13 @@ describe('barcode lookup requests', () => {
     expect(renderer!.root.findAllByType('button').some(button => /save|add to collection/i.test(button.props['aria-label'] ?? ''))).toBe(false);
     expect(addAlbum).not.toHaveBeenCalled();
     await choose(0);
-    expect(renderer!.root.findByProps({ 'aria-label': 'Save without pressing to Collection · Dummy' })).toBeDefined();
+    expect(renderer!.root.findByProps({ 'aria-label': 'Save album only to Collection · Dummy' })).toBeDefined();
     const back = renderer!.root.findAllByType('button').find(button => button.children.join('') === 'Back to barcode matches')!;
     await act(async () => back.props.onClick());
     expect(scanBarcode).toHaveBeenCalledOnce();
     await choose(1);
     expect(focused).toHaveBeenLastCalledWith('Last Splash');
-    await act(async () => renderer!.root.findByProps({ 'aria-label': 'Choose a pressing to add · Last Splash · Collection' })
+    await act(async () => renderer!.root.findByProps({ 'aria-label': 'Review pressing · Last Splash · Collection' })
       .props.onClick({ currentTarget: { isConnected: true } }));
 
     const picker = renderer!.root.findByType('form');

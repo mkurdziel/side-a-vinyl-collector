@@ -55,18 +55,11 @@
   padding-block: 4px;
 }
 
-.rh-pressing-preview__cue {
-  padding-block-end: 4px;
-  color: var(--rh-ink-2);
-  font-size: 0.75rem;
-  text-align: start;
-}
-
-.rh-pressing-preview__cue-actions {
+.rh-pressing-check {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px 12px;
 }
 
 .rh-pressing-runout-action {
@@ -75,11 +68,6 @@
   font-size: 0.8125rem;
   line-height: 1.2;
   text-wrap: balance;
-}
-
-.rh-pressing-pair-runouts:not([hidden]) {
-  border-block-end: 1px solid var(--rh-edge);
-  background: var(--rh-surface-2);
 }
 
 .rh-pressing-preview__release {
@@ -109,16 +97,21 @@
   max-inline-size: 64ch;
 }
 
-.rh-pressing-evidence-actions {
-  padding: 0 8px 6px;
-  border: 1px solid var(--rh-edge);
-  border-radius: 8px;
+.rh-pressing-step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
 }
 
-.rh-pressing-evidence-actions__row {
-  display: flex;
-  gap: 0 4px;
-  flex-wrap: wrap;
+.rh-pressing-step__action {
+  border: 1px solid var(--rh-edge-strong);
+  padding-inline: 10px;
+}
+
+.rh-pressing-step__action[aria-expanded="true"] {
+  background: var(--rh-info-wash);
+  border-color: var(--rh-info);
 }
 
 .rh-pressing-tools {
@@ -174,17 +167,6 @@
 }
 
 @media (max-width: 25rem) {
-  .rh-pressing-evidence-actions__row {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .rh-pressing-evidence-actions__row > button {
-    min-inline-size: 0;
-    padding-inline: 4px;
-    text-wrap: balance;
-  }
-
   .rh-pressing-review__actions {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, max-content));
@@ -201,6 +183,10 @@
     grid-column: 1 / -1;
     justify-self: end;
   }
+}
+
+@media (max-width: 40rem) and (max-height: 30rem) {
+  .rh-pressing-review.rh-dialog-panel { max-height: 100%; }
 }
 
 /* At high zoom or in the shortest windows, keep every control in reach. */

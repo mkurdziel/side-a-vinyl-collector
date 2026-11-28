@@ -73,10 +73,10 @@ describe('pressing candidate evidence', () => {
     expect(radios()).toEqual(editions.map(edition => edition.releaseId));
     expect(onSelect).not.toHaveBeenCalled();
     if (single) {
-      const clue = renderer!.root.findByProps({ id: button('Check runout marks').props['aria-describedby'] });
-      expect(textOf(clue)).toBe('Look just inside the last track for etched or stamped marks.');
-      expect(textOf(renderer!.root)).toContain('More evidence and runout marks');
-      expect(getPressingDetails).not.toHaveBeenCalled();
+      const marks = renderer!.root.findByProps({ 'aria-label': 'Runout marks on this listing' });
+      expect(marks.props.hidden).toBe(false);
+      expect(textOf(renderer!.root)).toContain('Look just inside the last track for etched or stamped marks.');
+      expect(getPressingDetails.mock.calls.map(([id]) => id)).toEqual([editions[0].releaseId]);
     }
     if (sampled) {
       const link = renderer!.root.findByProps({ href: morePressingsUrl });
@@ -137,7 +137,7 @@ describe('pressing candidate evidence', () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
-  it('checks an initially matching Suntones pair and leads with detailed distinguishing facts', async () => {
+  it('leads a Suntones pair with physical marks when only edition descriptors differ', async () => {
     const firstRead = Promise.withResolvers<{ pressing: PressingDetails | null }>();
     const secondRead = Promise.withResolvers<{ pressing: PressingDetails | null }>();
     const listing = { catalogNumber: 'LPS 7309', format: 'Vinyl · LP · Album', label: 'Suntones' };
@@ -147,29 +147,31 @@ describe('pressing candidate evidence', () => {
     getPressingDetails.mockReturnValueOnce(firstRead.promise).mockReturnValueOnce(secondRead.promise);
     await act(async () => {
       renderer = create(createElement(CandidatePicker, {
-        choices: [{ releaseId: firstId, pressing: listing }, { releaseId: secondId, pressing: listing }], searchedNumber: 'LPS 7309', onSelect,
+        choices: [{ releaseId: firstId, pressing: listing }, { releaseId: secondId,
+          pressing: { ...listing, format: 'Vinyl · LP · Album · Reissue · Repress' } }], searchedNumber: 'LPS 7309', onSelect,
       }));
     });
     expect(getPressingDetails).not.toHaveBeenCalled();
     await toggleComparison();
     expect(getPressingDetails.mock.calls.map(([id]) => id)).toEqual([firstId, secondId]);
     const table = renderer!.root.findByType('table');
-    expect(textOf(table.findByType('tbody'))).toBe('Checking Discogs for listing evidence…');
-    expect(table.findByType('caption').findByType('button').props['aria-description']).toBe('Look just inside the last track for etched or stamped marks.');
+    expect(status()).toContain('Checking Discogs for listing differences.');
+    const runouts = table.findByProps({ 'aria-label': 'Runout marks for this pair' });
+    expect(runouts.props.hidden).toBe(false);
+    expect(button('Hide pair runouts').props['aria-description']).toBe('Look just inside the last track for etched or stamped marks.');
     await act(async () => {
-      firstRead.resolve({ pressing: { ...listing, catalogNumber: 'LPS 7309 · 7309-A', format: 'Vinyl · LP · Promo', matrixRunouts: [{ value: 'ETCH-A' }] } });
-      secondRead.resolve({ pressing: { ...listing, catalogNumber: 'LPS 7309 · 7309-B', format: 'Vinyl · LP · Reissue', matrixRunouts: [{ value: 'ETCH-B' }] } });
+      firstRead.resolve({ pressing: { ...listing, catalogNumber: 'LPS 7309 · LP 7309', matrixRunouts: [{ value: 'ETCH-A' }] } });
+      secondRead.resolve({ pressing: { ...listing, format: 'Vinyl · LP · Album · Reissue · Repress' } });
     });
-    expect(table.findByType('tbody').findAllByType('tr').map(textOf)).toEqual([
-      'Catalog numberDiffersLPS 7309 · 7309-ALPS 7309 · 7309-B',
-      'Runout marksDiffersETCH-AETCH-B',
-      'Listed formatDiffersVinyl · LP · PromoVinyl · LP · Reissue',
-    ]);
-    await act(async () => button('Check pair runouts').props.onClick());
-    const runouts = renderer!.root.findByProps({ 'aria-label': 'Runout marks for this pair' });
+    expect(table.findByType('tbody').findAllByType('tr')).toEqual([runouts]);
     expect(runouts.props.hidden).toBe(false);
     expect(textOf(runouts)).toContain('ETCH-A');
-    expect(textOf(runouts)).toContain('ETCH-B');
+    expect(textOf(runouts)).toContain('Discogs lists no runout markings for this release.');
+    expect(textOf(renderer!.root)).toContain('The pressing is still uncertain.');
+    const details = renderer!.root.findAllByType('details').find(node => textOf(node.findByType('summary')) === 'Discogs listing details')!;
+    await act(async () => details.props.onToggle({ currentTarget: { open: true } }));
+    expect(textOf(details)).toContain('LPS 7309 · LP 7309');
+    expect(textOf(details)).toContain('Reissue · Repress');
     expect(getPressingDetails.mock.calls.map(([id]) => id)).toEqual([firstId, secondId]);
     expect(radioLabels().every(label => textOf(label).includes('Compared'))).toBe(true);
     expect(renderer!.root.findAllByProps({ type: 'radio' }).every(radio => !radio.props.checked)).toBe(true);
@@ -181,6 +183,7 @@ describe('pressing candidate evidence', () => {
     const onSelect = vi.fn();
     const focusFirstChoice = vi.fn();
     const querySelector = vi.fn(() => ({ focus: focusFirstChoice, closest: () => null }));
+    getPressingDetails.mockResolvedValue({ pressing: null });
     await act(async () => {
       renderer = create(createElement(CandidatePicker, {
         choices: [
@@ -195,17 +198,16 @@ describe('pressing candidate evidence', () => {
     });
     const chooser = renderer!.root.findByType('fieldset');
     expect(textOf(chooser.findByProps({ id: chooser.props['aria-labelledby'] }))).toBe('Choose a pressing');
-    expect(textOf(chooser)).toContain('Discogs markets · US / USA & Canada. Check the label or etched marks.');
-    expect(textOf(chooser)).toContain('Market means where sold. Where made can differ.');
+    expect(textOf(chooser)).toContain('Look just inside the last track for etched or stamped marks.');
     const link = chooser.findByType('a');
     expect(link.props.href).toBe(more);
     const descriptions = chooser.props['aria-describedby'].split(' ').map((id: string) => chooser.findByProps({ id }));
     expect(descriptions.map(textOf)).toEqual([
-      'S-5233 is shared by 2 pressings in these results.', 'Discogs returned a partial list for this album.',
+      '2 listings share S-5233.', 'Discogs returned a partial list for this album.',
     ]);
     const choiceList = chooser.findByType('ul');
     expect(chooser.children.indexOf(descriptions[0].parent!.parent!)).toBeLessThan(chooser.children.indexOf(choiceList));
-    expect(chooser.children.indexOf(chooser.findByProps({ 'aria-label': 'Optional pressing evidence' }))).toBeGreaterThan(chooser.children.indexOf(choiceList));
+    expect(chooser.children.indexOf(button('Compare listings').parent!)).toBeLessThan(chooser.children.indexOf(choiceList));
     expect(querySelector).not.toHaveBeenCalled();
     expect(onSelect).not.toHaveBeenCalled();
     expect(chooser.findAllByType('table')).toHaveLength(0);
@@ -214,8 +216,11 @@ describe('pressing candidate evidence', () => {
     expect(textOf(comparison.findByType('thead'))).toContain('Saved pressing 22');
     expect(textOf(comparison.findByType('thead'))).toContain('Catalog example 21');
     const evidenceRows = comparison.findByType('tbody').findAllByType('tr');
-    expect(evidenceRows.map(textOf)).toEqual(['Release countryDiffersUSUSA & Canada', 'MixStereoUnlisted']);
-    expect(evidenceRows.map(row => row.props.className)).toEqual(['rh-evidence-priority', undefined]);
+    expect(evidenceRows.map(row => textOf(row.findByType('th')))).toEqual(['Runout marks']);
+    const details = chooser.findAllByType('details').find(node => textOf(node.findByType('summary')) === 'Discogs listing details')!;
+    await act(async () => details.props.onToggle({ currentTarget: { open: true } }));
+    expect(textOf(details)).toContain('Release countryDiffersUSUSA & Canada');
+    expect(textOf(details)).toContain('The release market is where it was sold.');
     await act(async () => button('Go to Discogs release 21').props.onClick());
     expect(querySelector).toHaveBeenCalledExactlyOnceWith('input[value="21"]');
     expect(focusFirstChoice).toHaveBeenCalledOnce();
@@ -270,7 +275,7 @@ describe('pressing candidate evidence', () => {
     await toggleComparison();
     const comparison = renderer!.root.findByProps({ role: 'region' });
     expect(textOf(comparison.findByProps({ id: comparison.props['aria-labelledby'] }))).toBe('Listing evidence');
-    expect(textOf(comparison.findByType('tbody').findAllByType('tr')[0])).toBe('Release countryDiffersUSUSA & Canada');
+    expect(textOf(comparison.findByType('tbody').findByType('th'))).toBe('Runout marks');
     expect(focusHeading).toHaveBeenCalledOnce();
     expect(evidence.scrollTop).toBe(497);
     await act(async () => button('Back to pressings').props.onClick());
@@ -322,21 +327,23 @@ describe('pressing candidate evidence', () => {
     expect(second.findAllByType('option').map(option => option.props.value)).toEqual([101, 103]);
     expect(textOf(renderer!.root.findByType('thead'))).toBe('EvidenceFirst listing 102Second listing 103');
     expect(textOf(renderer!.root.findByType('tbody').findAllByType('tr')[0])).toBe('LabelDiffersBlue NoteContemporary');
-    expect(textOf(renderer!.root.findByType('caption'))).toBe('Check the center label.Check pair runouts');
+    expect(textOf(renderer!.root.findByType('caption'))).toBe('Physical evidence');
+    expect(textOf(button('Check pair runouts').parent!)).toBe('Check the center label.Check pair runouts');
     expect(status()).toContain('Comparing Discogs releases 102 and 103. Label differs, Blue Note and Contemporary.');
     expect(getPressingDetails).not.toHaveBeenCalled();
     const moreEvidence = renderer!.root.findAllByType('details').find(disclosure => (
-      textOf(disclosure.findByType('summary')) === 'More evidence and runout marks'
+      textOf(disclosure.findByType('summary')) === 'Discogs listing details'
     ))!;
-    await act(async () => moreEvidence.props.onToggle({ currentTarget: { open: true } }));
+    await act(async () => button('Check pair runouts').props.onClick());
     expect(getPressingDetails.mock.calls.map(([id]) => id)).toEqual([102, 103]);
     expect(status()).toContain('Discogs release 102. Checking Discogs…');
     expect(status()).toContain('Discogs release 103. Discogs lists no runout markings for this release.');
     await act(async () => firstRead.reject(new Error('Offline')));
-    expect(status()).toContain('Discogs release 102. Couldn’t load full Discogs evidence.');
-    await act(async () => button('Retry evidence for Discogs release 102').props.onClick());
+    expect(status()).toContain('Discogs release 102. Couldn’t load runout markings.');
+    await act(async () => button('Retry runout markings for Discogs release 102').props.onClick());
     expect(getPressingDetails.mock.calls.map(([id]) => id)).toEqual([102, 103, 102]);
-    expect(textOf(moreEvidence)).toContain('ETCH-102');
+    expect(textOf(renderer!.root.findByProps({ 'aria-label': 'Runout marks for this pair' }))).toContain('ETCH-102');
+    await act(async () => moreEvidence.props.onToggle({ currentTarget: { open: true } }));
     expect(textOf(moreEvidence)).toContain('Vinyl · LP · Mono · Blue');
     expect(textOf(moreEvidence)).toContain('1963');
     expect(moreEvidence.findAllByType('a').map(link => link.props.href)).toEqual([
@@ -345,12 +352,13 @@ describe('pressing candidate evidence', () => {
     getPressingDetails.mockResolvedValueOnce({ pressing: { matrixRunouts: [{ value: 'ETCH-101' }] } });
     await act(async () => first.props.onChange({ target: { value: '101' } }));
     expect(getPressingDetails.mock.calls.map(([id]) => id)).toEqual([102, 103, 102, 101]);
-    expect(textOf(moreEvidence)).toContain('ETCH-101');
-    expect(textOf(moreEvidence)).not.toContain('ETCH-102');
+    const marks = renderer!.root.findByProps({ 'aria-label': 'Runout marks for this pair' });
+    expect(textOf(marks)).toContain('ETCH-101');
+    expect(textOf(marks)).not.toContain('ETCH-102');
     await act(async () => first.props.onChange({ target: { value: '102' } }));
     expect(getPressingDetails).toHaveBeenCalledTimes(4);
-    expect(textOf(moreEvidence)).toContain('ETCH-102');
-    expect(textOf(moreEvidence)).not.toContain('ETCH-101');
+    expect(textOf(marks)).toContain('ETCH-102');
+    expect(textOf(marks)).not.toContain('ETCH-101');
     for (const id of [102, 103]) {
       querySelector.mockClear();
       focusRadio.mockClear();
@@ -410,7 +418,8 @@ describe('pressing candidate evidence', () => {
     expect(button('Check runout marks')).toBe(shortcut);
     expect(button('Compare listings').props['aria-expanded']).toBe(true);
     expect(renderer!.root.findAllByType('h3').map(textOf)).not.toContain('Runout marks on these pressings');
-    expect(textOf(renderer!.root.findByType('table'))).toContain('Runout marksDiffersETCH-31ETCH-32');
+    const pair = renderer!.root.findByProps({ 'aria-label': 'Runout marks for this pair' });
+    expect(pair.findAllByType('td').map(textOf)).toEqual([expect.stringContaining('ETCH-31'), expect.stringContaining('ETCH-32')]);
     expect(renderer!.root.findAllByProps({ type: 'radio' }).every(radio => !radio.props.checked)).toBe(true);
     expect(onSelect).not.toHaveBeenCalled();
   });
@@ -427,7 +436,7 @@ describe('pressing candidate evidence', () => {
         onSelect: vi.fn(),
       }));
     });
-    expect(textOf(renderer!.root.findByType('fieldset'))).toContain('Stereo / Mono. Check the sleeve or label.');
+    expect(textOf(renderer!.root.findByType('fieldset'))).toContain('Check the sleeve or label. Stereo / Mono.');
     expect(radios()).toEqual([23, 21, 22]);
   });
 
@@ -469,7 +478,7 @@ describe('pressing candidate evidence', () => {
     const vinylRadio = radioLabels()[0];
     expect(textOf(vinylRadio)).toMatch(/Catalog number PCS 7088.*Format Vinyl · LP · Album.*Release country UK & Ireland.*Release year 2016.*Discogs release 9269057.*Label Apple Records/);
     expect(textOf(vinylRadio)).not.toContain('Universal Music Group');
-    expect(renderer!.root.findAllByType('details')).toHaveLength(0);
+    expect(renderer!.root.findAllByType('summary').map(textOf)).toEqual(['Runouts on this page']);
     await toggleComparison();
     const listing = renderer!.root.findAllByType('details').find(node => textOf(node).includes('release 9269057'))!;
     expect(listing.props.open).toBeUndefined();
@@ -660,7 +669,7 @@ describe('pressing candidate evidence', () => {
     expect(getPressingDetails.mock.calls.map(([releaseId]) => releaseId)).toEqual([4, 5]);
   });
 
-  it('shows choices before opening comparison and only fetches runouts for visible pressings on request', async () => {
+  it('offers comparison before the list and only fetches runouts on request when the pair has a physical difference', async () => {
     const pending = Promise.withResolvers<{ pressing: PressingDetails | null }>();
     const onSelect = vi.fn();
     getPressingDetails.mockReturnValueOnce(pending.promise)
@@ -670,13 +679,13 @@ describe('pressing candidate evidence', () => {
     await act(async () => { renderer = create(createElement(CandidatePicker, { choices, onSelect, searchedNumber: 'S-5233' })); });
     const fieldset = renderer!.root.findByType('fieldset');
     const initialText = textOf(fieldset);
-    expect(initialText).toContain('S-5233 is shared by 3 pressings in these results.');
+    expect(initialText).toContain('3 listings share S-5233.');
     expect(initialText).toContain('Choose a pressing');
     expect(initialText).not.toContain('Where to check your record');
     const listPosition = fieldset.children.indexOf(fieldset.findByType('ul'));
     const note = fieldset.findByProps({ id: fieldset.props['aria-describedby'] });
     expect(listPosition).toBeGreaterThan(fieldset.children.indexOf(note.parent!.parent!));
-    expect(listPosition).toBeLessThan(fieldset.children.indexOf(fieldset.findByProps({ 'aria-label': 'Optional pressing evidence' })));
+    expect(listPosition).toBeGreaterThan(fieldset.children.indexOf(button('Compare listings').parent!));
     expect(button('Check runout marks').props['aria-expanded']).toBe(false);
     expect(button('Compare listings').props['aria-expanded']).toBe(false);
     expect(textOf(fieldset)).toContain('LP · Mono');
@@ -686,8 +695,8 @@ describe('pressing candidate evidence', () => {
 
     await toggleComparison();
     expect(button('Compare listings').props['aria-expanded']).toBe(true);
-    expect(textOf(fieldset)).toContain('Where to check your record');
-    expect(textOf(fieldset)).toContain('Discogs release country describes the market for the release.');
+    expect(textOf(fieldset)).toContain('Check the sleeve or label.');
+    expect(textOf(fieldset)).toContain('Discogs listing details');
     expect(getPressingDetails).not.toHaveBeenCalled();
     await act(async () => button('Check runout marks').props.onClick());
     expect(getPressingDetails.mock.calls.map(([releaseId]) => releaseId)).toEqual([1, 2, 3]);
@@ -698,7 +707,7 @@ describe('pressing candidate evidence', () => {
     await act(async () => pending.resolve({ pressing: { catalogNumber: 'ALTERNATE-11', country: 'US', matrixRunouts: [{ value: 'YEX-101' }] } }));
     await act(async () => button('Retry runout markings').props.onClick());
     expect(getPressingDetails.mock.calls.map(([releaseId]) => releaseId)).toEqual([1, 2, 3, 2]);
-    expect(textOf(fieldset)).toContain('S-5233 is shared by 3 pressings in these results.');
+    expect(textOf(fieldset)).toContain('3 listings share S-5233.');
     expect(textOf(fieldset)).toContain('S-5233 · ALT-12');
     expect(textOf(fieldset)).toContain('Release country US');
     expect(textOf(fieldset)).toContain('YEX-101');

@@ -112,17 +112,17 @@ export function CatalogPressingPicker({ album, destination, searchedNumber, issu
             <PressingCandidates choices={choices} searchedNumber={searchedNumber} selectedId={selectedId}
               onSelect={setSelectedId} onReadEvidence={recordEvidence} disabled={!!saving || duplicate} preparation={preparation}
               morePressingsUrl={morePressingsUrl}
-              uncertainAction={onSaveWithoutPressing ? 'If you’re unsure, you can save without pressing below.' : undefined} />
+              uncertainAction={onSaveWithoutPressing ? 'If you’re unsure, choose Save album only.' : undefined} />
           </div>
           <footer className="rh-pressing-review__footer grid gap-2 px-4 py-2 sm:px-6" role="group" aria-label={duplicate ? 'Saved album' : 'Save album'}>
             {!duplicate && <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
               <p className="text-xs font-semibold text-gray-900">Save to {shelf}</p>
               {selectedWithEvidence && <PressingSelectionSummary identityOnly id={selectionSummaryId} searchedNumber={searchedNumber}
                 choice={selectedWithEvidence} />}
+              {!pressing && <p id={saveGuidanceId} role="status" className="text-xs text-gray-600">Choose a pressing to save it.</p>}
             </div>}
-            {!duplicate && (!pressing || selectionOutsideMedia) && <p id={saveGuidanceId} role="status" className="text-xs text-gray-600">
-              {selectionOutsideMedia ? `The selected pressing is outside the ${medium} filter. Show it in All media or choose another pressing.`
-                : 'Choose a pressing to save it.'}
+            {!duplicate && selectionOutsideMedia && <p id={saveGuidanceId} role="status" className="text-xs text-gray-600">
+              The selected pressing is outside the {medium} filter. Show it in All media or choose another pressing.
             </p>}
             {morePressingsUrl && pressing && !duplicate && <p id={sampleNoticeId} className="text-xs text-gray-600">Only part of the Discogs results are shown.</p>}
             {saveIssue && <p id={issueId} role="alert" className="text-sm text-red-600">{saveIssue}</p>}
@@ -136,8 +136,8 @@ export function CatalogPressingPicker({ album, destination, searchedNumber, issu
                 <>
                   {onSaveWithoutPressing && <button type="button" className="rh-lookup-link aria-disabled:opacity-60" onClick={() => save()}
                     aria-disabled={!!saving} aria-busy={saving === 'album'} aria-describedby={saveIssue ? issueId : undefined}
-                    aria-label={saving === 'album' ? undefined : `Save without pressing to ${shelf}`}>
-                    {saving === 'album' ? 'Saving album…' : 'Save without pressing'}
+                    aria-label={saving === 'album' ? undefined : `Save album only to ${shelf}`}>
+                    {saving === 'album' ? 'Saving album…' : 'Save album only'}
                   </button>}
                   <button type="submit" className="rh-primary-action px-3 text-sm font-semibold aria-disabled:opacity-60"
                     aria-disabled={!pressing || !!saving || selectionOutsideMedia} aria-busy={saving === 'pressing'}
