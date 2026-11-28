@@ -460,16 +460,29 @@ function EvidenceRequest({ releaseId, loadDetails, onResult }: {
   return null;
 }
 
-function CandidateRunout({ choice, result, onRetry, disabled, inTable }: {
+function CandidateRunout({ choice, result, onRetry, disabled, inTable, highlight }: {
   choice: PressingCandidate;
   result?: EvidenceResult;
   onRetry: (releaseId: number) => void;
   disabled?: boolean;
   inTable?: boolean;
+  highlight?: MatrixRunouts[number];
 }) {
   const { releaseId } = choice;
   const heading = useRef<HTMLParagraphElement>(null);
   const markings = choice.pressing?.matrixRunouts ?? [];
+  if (highlight) {
+    const remaining = markings.filter(mark => mark.value.trim() !== highlight.value || mark.description !== highlight.description);
+    return <div className="min-w-0 [overflow-wrap:anywhere]">
+      <RunoutList markings={[highlight]} />
+      {remaining.length > 0 && <details className="mt-1">
+        <summary className="min-h-11 cursor-pointer content-center text-sm">Other markings
+          <span className="sr-only"> for Discogs release {releaseId}</span>
+        </summary>
+        <RunoutList markings={remaining} />
+      </details>}
+    </div>;
+  }
 
   const failed = result?.status === 'error';
   const message = markings.length ? 'Runout markings loaded.' : !result ? 'Checking Discogs…'
@@ -541,12 +554,16 @@ export function PressingPairEvidence({ reference, target, searchedNumber, loadDe
   const preview = shouldLoad || columns.some(column => evidence[column.choice.releaseId]) ? full : columns;
   const checkingOverview = shouldLoad && full.some(column => column.state === 'pending');
   const difference = reference && strongestDifference(preview[0].choice, preview[1].choice, searchedNumber, runoutsOpen);
+  const runoutPair = difference?.label === 'Runout marks'
+    ? differingSameSideRunouts(preview[0].choice.pressing?.matrixRunouts ?? [], preview[1].choice.pressing?.matrixRunouts ?? [])
+    : undefined;
   const clueFor = (index: number) => {
     const column = preview[index];
     if (!column) return undefined;
     const release = column.choice;
     const marks = release.pressing?.matrixRunouts;
-    const mark = difference && difference.label === 'Runout marks' ? difference.values[index] : marks?.find(item => item.value.trim())?.value;
+    if (runoutPair) return `${runoutPair.label} · ${(index === 0 ? runoutPair.current : runoutPair.proposed).value}`;
+    const mark = marks?.find(item => item.value.trim())?.value;
     if (runoutsOpen && mark) return `Runout · ${mark}`;
     if (difference && difference.label !== 'Runout marks') {
       const value = difference.values[index];
@@ -568,7 +585,7 @@ export function PressingPairEvidence({ reference, target, searchedNumber, loadDe
     if (secondId !== undefined && secondClue) onReviewClue?.(secondId, secondClue);
   }, [firstClue, firstId, onReviewClue, secondClue, secondId]);
   const cue = reference ? difference?.cue ?? runoutClue : 'Check the sleeve or center label for the catalog number.';
-  const diffSummary = difference ? `${difference.label}${difference.sharedNumber ? ' lists differ' : ' differs'}, ${difference.values.map(value => concisePressingValue(value, 36)).join(' and ')}.`
+  const diffSummary = difference ? `${runoutPair?.label ?? difference.label}${difference.sharedNumber ? ' lists differ' : ' differs'}, ${difference.values.map(value => concisePressingValue(value, 36)).join(' and ')}.`
     : 'The pressing is still uncertain.';
   const listSources = full.map(({ choice: { releaseId } }) => {
     const url = discogsReleaseSource(releaseId)?.url;
@@ -594,11 +611,13 @@ export function PressingPairEvidence({ reference, target, searchedNumber, loadDe
       Both listings match {difference.sharedNumber}. Check whether your copy also shows the additional number.
     </p>}
     <PressingPreview reference={reference && preview[0]} target={reference ? preview[1] : preview[0]} searchedNumber={searchedNumber}
-      physicalOnly={!!reference} runoutFirst={difference?.label === 'Runout marks'} runoutRow={runoutsOpen ? <tr id={runoutId}
+      physicalOnly={!!reference} runoutFirst={!!runoutPair} runoutRow={runoutsOpen ? <tr id={runoutId}
+        className={runoutPair ? 'rh-evidence-priority' : undefined}
         aria-label={reference ? 'Runout marks for this pair' : 'Runout marks on this listing'}>
-        <th scope="row">Runout marks</th>
-        {full.map(({ choice }) => <td key={choice.releaseId}>
-          <CandidateRunout inTable choice={choice} result={evidence[choice.releaseId]} onRetry={retry} disabled={disabled} />
+        <th scope="row">{runoutPair?.label ?? 'Runout marks'}{runoutPair && <span className="rh-pressing-difference">Differs</span>}</th>
+        {full.map(({ choice }, index) => <td key={choice.releaseId}>
+          <CandidateRunout inTable choice={choice} result={evidence[choice.releaseId]} onRetry={retry} disabled={disabled}
+            highlight={index === 0 ? runoutPair?.current : runoutPair?.proposed} />
         </td>)}
       </tr> : undefined} />
     {runoutsOpen && cue !== runoutClue && <p className="text-xs text-gray-600">{runoutClue}</p>}
