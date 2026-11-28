@@ -173,8 +173,8 @@
 }
 
 .rh-pressing-review__footer--replacement {
-  max-block-size: 65vh;
-  max-block-size: 65dvh;
+  max-block-size: 80vh;
+  max-block-size: 80dvh;
 }
 
 @media (max-width: 25rem) {

@@ -268,7 +268,11 @@ describe('pressing comparison evidence', () => {
     const outcomeFocus = vi.fn();
     const triggerFocus = vi.fn();
     getPressingDetails.mockImplementation(async id => ({ pressing: id === 430 || id === 420 ? {
-      format: 'Vinyl · LP', matrixRunouts: [{ value: 'SHARED-A' }, { value: id === 420 ? 'OLD-420' : 'NEW-430' }],
+      format: 'Vinyl · LP', matrixRunouts: [
+        { value: 'SHARED-A', description: 'Side A' },
+        { value: id === 420 ? 'OLD-C-420' : 'NEW-D-430', description: id === 420 ? 'Side C' : 'Side D' },
+        { value: id === 420 ? 'OLD-420' : 'NEW-430', description: id === 420 ? 'Side B, etched' : 'B-side, stamped' },
+      ],
     } : null }));
     await act(async () => {
       renderer = create(createComparison([saved], { lookupChoices: [alternate, { ...alternate, releaseId: 450 }, { ...alternate, releaseId: 460 }],
@@ -304,9 +308,9 @@ describe('pressing comparison evidence', () => {
     const confirmation = actions.findByProps({ role: 'group' });
     expect(textOf(confirmation)).toContain('Replace the pressing for Dummy in Collection?');
     const comparison = confirmation.findByType('dl');
-    expect(textOf(comparison)).toContain('Current saved pressingDiscogs 420Runout · OLD-420');
-    expect(textOf(comparison)).toContain('Proposed pressingDiscogs 430Runout · NEW-430');
-    expect(button('Confirm pressing').props['aria-describedby']).toBe(comparison.props.id);
+    expect(textOf(comparison)).toContain('Current saved pressingDiscogs 420Runout · Side B · OLD-420Side B, etched');
+    expect(textOf(comparison)).toContain('Proposed pressingDiscogs 430Runout · Side B · NEW-430B-side, stamped');
+    expect(button('Confirm pressing').props['aria-describedby']).toBe(comparison.parent!.props.id);
     expect(onSavePressing).not.toHaveBeenCalled();
     await act(async () => button('Cancel').props.onClick());
     expect(triggerFocus).toHaveBeenCalledOnce();
@@ -343,6 +347,35 @@ describe('pressing comparison evidence', () => {
     expect(outcomeFocus).toHaveBeenCalledTimes(2);
     expect(button('Undo pressing change')).toBeUndefined();
   });
+
+  it.each(['shared', 'different sides', 'unlabeled', 'only saved'] as const)(
+    'compares catalog numbers when runouts are %s', async mode => {
+      const saved = { ...album, discogs_id: 420 };
+      const onSavePressing = vi.fn();
+      const marks = {
+        shared: [{ value: 'SHARED-A', description: 'Side A' }, { value: 'shared-a', description: 'Side A' }],
+        'different sides': [{ value: 'ETCH-420', description: 'Side A' }, { value: 'ETCH-430', description: 'Side B' }],
+        unlabeled: [{ value: 'ETCH-420' }, { value: 'ETCH-430' }],
+        'only saved': [{ value: 'ETCH-420', description: 'Side A' }],
+      }[mode]!;
+      getPressingDetails.mockImplementation(async id => ({ pressing: {
+        label: 'Same Label', format: 'Vinyl · LP',
+        catalogNumber: id === 420 ? 'CAT-20' : 'CAT-20 · CAT-30',
+        matrixRunouts: (id === 420 ? marks.slice(0, 1) : marks.slice(1)),
+      } }));
+      await act(async () => { renderer = create(createComparison([saved], { lookupChoices: [alternate], onSavePressing })); });
+      await act(async () => choose(430));
+      await act(async () => button('Use this pressing').props.onClick());
+      const confirmation = renderer!.root.findByProps({ 'aria-label': 'Pressing actions' }).findByProps({ role: 'group' });
+      const text = textOf(confirmation);
+      expect(text).toContain('Current saved pressingDiscogs 420Catalog number · CAT-20');
+      expect(text).toContain('Proposed pressingDiscogs 430Catalog number · CAT-20 · CAT-30');
+      expect(text).toContain('Both listings match CAT-20');
+      expect(text).not.toMatch(/ETCH-|SHARED-A/i);
+      if (mode === 'only saved') expect(text).toContain('No runouts listed');
+      expect(onSavePressing).not.toHaveBeenCalled();
+    },
+  );
 
   it('omits saving for an already matched release and drops confirmation when the copy changes', async () => {
     getPressingDetails.mockResolvedValue({ pressing: null });

@@ -74,7 +74,7 @@ describe('pressing candidate evidence', () => {
     expect(onSelect).not.toHaveBeenCalled();
     if (single) {
       const marks = renderer!.root.findByProps({ 'aria-label': 'Runout marks on this listing' });
-      expect(marks.props.hidden).toBe(false);
+      expect(marks.props.hidden).not.toBe(true);
       expect(textOf(renderer!.root)).toContain('Look just inside the last track for etched or stamped marks.');
       expect(getPressingDetails.mock.calls.map(([id]) => id)).toEqual([editions[0].releaseId]);
     }
@@ -157,17 +157,17 @@ describe('pressing candidate evidence', () => {
     const table = renderer!.root.findByType('table');
     expect(status()).toContain('Checking Discogs for listing differences.');
     const runouts = table.findByProps({ 'aria-label': 'Runout marks for this pair' });
-    expect(runouts.props.hidden).toBe(false);
+    expect(runouts.props.hidden).not.toBe(true);
     expect(button('Hide pair runouts').props['aria-description']).toBe('Look just inside the last track for etched or stamped marks.');
     await act(async () => {
       firstRead.resolve({ pressing: { ...listing, catalogNumber: 'LPS 7309 · LP 7309', matrixRunouts: [{ value: 'ETCH-A' }] } });
       secondRead.resolve({ pressing: { ...listing, format: 'Vinyl · LP · Album · Reissue · Repress' } });
     });
-    expect(table.findByType('tbody').findAllByType('tr')).toEqual([runouts]);
-    expect(runouts.props.hidden).toBe(false);
+    expect(table.findByType('tbody').findAllByType('tr').map(textOf)[0]).toBe('Catalog numberLists differLPS 7309 · LP 7309LPS 7309');
+    expect(runouts.props.hidden).not.toBe(true);
     expect(textOf(runouts)).toContain('ETCH-A');
     expect(textOf(runouts)).toContain('Discogs lists no runout markings for this release.');
-    expect(textOf(renderer!.root)).toContain('The pressing is still uncertain.');
+    expect(textOf(renderer!.root)).toContain('Both listings match LPS 7309. Check whether your copy also shows the additional number.');
     const details = renderer!.root.findAllByType('details').find(node => textOf(node.findByType('summary')) === 'Discogs listing details')!;
     await act(async () => details.props.onToggle({ currentTarget: { open: true } }));
     expect(textOf(details)).toContain('LPS 7309 · LP 7309');
@@ -179,6 +179,29 @@ describe('pressing candidate evidence', () => {
     expect(textOf(radioLabels()[1])).toContain('No runouts listed');
     expect(renderer!.root.findAllByProps({ type: 'radio' }).every(radio => !radio.props.checked)).toBe(true);
     expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('keeps the additional catalog number or an explicit empty state visible when runouts are hidden', async () => {
+    const listing = { catalogNumber: 'S-5233', format: 'Vinyl · LP' };
+    const additional = { ...listing, catalogNumber: 'ALS-5233 · S-5233' };
+    getPressingDetails.mockImplementation(async releaseId => ({ pressing: releaseId === 11603241 ? additional : listing }));
+    await act(async () => {
+      renderer = create(createElement(CandidatePicker, { choices: [
+        { releaseId: 1030075, pressing: listing },
+        { releaseId: 11603241, pressing: { ...listing, catalogNumber: 'ALS-5233' } },
+        { releaseId: 13837228, pressing: listing },
+      ], savedReleaseId: 1030075, onSelect: vi.fn() }));
+    });
+    await toggleComparison();
+    await act(async () => selectByLabel('Second listing').props.onChange({ target: { value: '11603241' } }));
+    const preview = () => renderer!.root.findByType('table').findByType('tbody');
+    expect(textOf(preview())).toContain('Catalog numberDiffersS-5233ALS-5233');
+    await act(async () => button('Check pair runouts').props.onClick());
+    await act(async () => button('Hide pair runouts').props.onClick());
+    expect(textOf(preview())).toBe('Catalog numberLists differS-5233ALS-5233 · S-5233');
+    expect(textOf(renderer!.root)).toContain('Both listings match S-5233.');
+    await act(async () => selectByLabel('Second listing').props.onChange({ target: { value: '13837228' } }));
+    expect(textOf(preview())).toBe('No confirmed differences in the available facts.');
   });
 
   it('scopes shared numbers and partial results before the choices and distinguishes Discogs markets', async () => {

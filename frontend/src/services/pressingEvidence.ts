@@ -110,6 +110,45 @@ function listedCatalogNumbers(value?: string) {
   });
 }
 
+export function catalogNumberListKey(value: string) {
+  return [...new Set(listedCatalogNumbers(value).map(catalogNumberKey))].sort().join('·');
+}
+
+type Runout = NonNullable<PressingDetails['matrixRunouts']>[number];
+
+function explicitRunoutSide(text: string) {
+  const sides = Array.from(text.matchAll(/\bside\s*[-:]?\s*([A-Z]|\d{1,2})\b(?!\s*(?:\/|&|and\b)\s*(?:[A-Z]|\d{1,2})\b)|\b([A-Z]|\d{1,2})[\s-]+side\b/gi),
+    match => (match[1] ?? match[2]).toUpperCase());
+  return [...new Set(sides)];
+}
+
+function runoutsBySide(markings: readonly Runout[]) {
+  const bySide = new Map<string, Map<string, Runout>>();
+  for (const mark of markings) {
+    const value = mark.value.trim();
+    if (!value) continue;
+    const sides = new Set([...explicitRunoutSide(mark.description ?? ''), ...explicitRunoutSide(value)]);
+    if (sides.size !== 1) continue;
+    const [side] = sides;
+    const sideMarks = bySide.get(side) ?? new Map<string, Runout>();
+    sideMarks.set(value.toLowerCase().replace(/\s+/g, ' '), { ...mark, value });
+    bySide.set(side, sideMarks);
+  }
+  return bySide;
+}
+
+export function differingSameSideRunouts(current: readonly Runout[], proposed: readonly Runout[]) {
+  const currentBySide = runoutsBySide(current);
+  const proposedBySide = runoutsBySide(proposed);
+  for (const [side, marks] of currentBySide) {
+    const alternatives = proposedBySide.get(side);
+    if (!alternatives || [...marks.keys()].some(value => alternatives.has(value))) continue;
+    const [currentMark] = marks.values();
+    const [proposedMark] = alternatives.values();
+    return { label: `Runout · Side ${side}`, current: currentMark, proposed: proposedMark };
+  }
+}
+
 export function preferredCatalogNumber(value?: string, searchedNumber = '') {
   const numbers = listedCatalogNumbers(value);
   const searchedKey = catalogNumberKey(searchedNumber);

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { usePressingPreparation } from '../hooks/usePressingPreparation';
 import { ApiError, type DiscogsAlbum, type PressingDetails, type SavedTitleMatch } from '../services/api';
-import { catalogNumberKey, createPressingDetailsLoader, matchesPressingMedium, pressingFormatFacts, sharedCatalogNumber, withPressingEvidence } from '../services/pressingEvidence';
+import { catalogNumberKey, catalogNumberListKey, createPressingDetailsLoader, differingSameSideRunouts, matchesPressingMedium, pressingFormatFacts, sharedCatalogNumber, withPressingEvidence } from '../services/pressingEvidence';
 import { formatUndoDeadline } from '../services/undoDeadline';
 import { discogsPressingSearch, discogsReleaseSource, savedCatalogSource, savedCopyContext, savedCopyLabel, type CatalogSource } from '../albumDisplay';
 import { ModalDialog } from './ModalDialog';
@@ -98,7 +98,11 @@ function missingEvidence(releaseId: number | undefined, details?: ReleaseDetails
 
 function evidenceDiffers(key: PressingField, lookupValue?: string, savedValue?: string) {
   if (!lookupValue || !savedValue) return false;
-  if (key === 'catalogNumber') return catalogNumberKey(lookupValue) !== catalogNumberKey(savedValue);
+  if (key === 'catalogNumber') {
+    const lookup = catalogNumberListKey(lookupValue);
+    const saved = catalogNumberListKey(savedValue);
+    return !!lookup && !!saved && lookup !== saved;
+  }
   if (key !== 'format') return lookupValue.toLowerCase() !== savedValue.toLowerCase();
 
   const lookup = pressingFormatFacts(lookupValue);
@@ -134,18 +138,14 @@ function RunoutMarkings({ markings }: { markings: MatrixRunout[] }) {
   )}</>;
 }
 
-function replacementMark(marks: MatrixRunout[], otherMarks: MatrixRunout[]) {
-  const normalize = (mark: MatrixRunout) => mark.value.trim().toLowerCase();
-  const other = new Set(otherMarks.map(normalize));
-  return marks.find(mark => normalize(mark) && !other.has(normalize(mark))) ?? marks.find(mark => normalize(mark));
-}
-
-function ReplacementClue({ title, releaseId, mark, details, physical, busy, onRetry }: {
+function ReplacementClue({ title, releaseId, label, value, description, hasMarks, details, busy, onRetry }: {
   title: string;
   releaseId: number;
-  mark?: MatrixRunout;
+  label?: string;
+  value?: string;
+  description?: string;
+  hasMarks: boolean;
   details?: ReleaseDetails;
-  physical?: string;
   busy: boolean;
   onRetry: (id: number) => void;
 }) {
@@ -154,8 +154,11 @@ function ReplacementClue({ title, releaseId, mark, details, physical, busy, onRe
     <dt className="font-semibold text-gray-900">{title}</dt>
     <dd className="mt-0.5">
       <p className="text-gray-600">Discogs {releaseId}</p>
-      {mark ? <p className="rh-pressing-review-clue">Runout · {mark.value}</p> : <>
-        {physical && <p className="rh-pressing-review-clue">{physical}</p>}
+      {value && <p className="rh-pressing-review-clue">{label} · {value}
+        {description && label?.toLowerCase() !== `runout · ${description.toLowerCase()}` &&
+          <span className="block font-normal text-gray-600">{description}</span>}
+      </p>}
+      {!hasMarks && <>
         <p ref={status} tabIndex={-1} role="status" className="text-gray-600">{!details ? 'Checking runouts…'
           : details.status === 'failed' ? 'Runouts unavailable' : 'No runouts listed'}</p>
         {details?.status === 'failed' && <button type="button" className="rh-lookup-link -ml-2 text-left" disabled={busy}
@@ -460,12 +463,21 @@ export function PressingComparison({
   });
   const lookupRunouts = lookupPressing?.matrixRunouts ?? activeLookup?.pressing?.matrixRunouts ?? [];
   const savedRunouts = savedPressing?.matrixRunouts ?? (alreadySaved ? lookupRunouts : []);
-  const sharedNumber = savedRelease && lookupRelease && sharedCatalogNumber([
+  const sharedNumber = savedRelease && lookupRelease ? sharedCatalogNumber([
     { releaseId: savedRelease, pressing: savedPressing },
     { releaseId: lookupRelease, pressing: withPressingEvidence(previewCandidate ?? { releaseId: lookupRelease }, lookupPressing, 'release').pressing },
-  ], searchedNumber);
-  const replacementField = fieldRows.find(row => row.priority === 0 && (row.label === 'Label' || row.label === 'Format' ||
-    (row.label === 'Catalog number' && !sharedNumber)));
+  ], searchedNumber)?.number : undefined;
+  const matchingRunouts = differingSameSideRunouts(savedRunouts, lookupRunouts);
+  const physicalFields = fieldRows.slice(0, 3).filter(row => row.savedValue && row.lookupValue &&
+    (row.label !== 'Catalog number' || !!catalogNumberListKey(row.savedValue) && !!catalogNumberListKey(row.lookupValue)));
+  const differingField = physicalFields.find(row => row.priority === 0 && (row.label !== 'Catalog number' || !sharedNumber))
+    ?? physicalFields.find(row => row.priority === 0);
+  const replacementField = differingField ?? physicalFields[0];
+  const replacementNote = matchingRunouts ? undefined
+    : differingField ? differingField.label === 'Catalog number' && sharedNumber
+      ? `Both listings match ${sharedNumber}. Check whether your copy also shows the additional number.` : undefined
+    : !savedDetails || !lookupDetails ? 'Checking for a comparable physical clue…'
+      : 'No confirmed physical difference. Check your copy before replacing.';
   const runoutKeys = (markings: MatrixRunout[]) => [...new Set(markings.map(marking => marking.value.trim().toLowerCase()))].sort().join('\n');
   const runoutsDiffer = lookupRunouts.length && savedRunouts.length && runoutKeys(lookupRunouts) !== runoutKeys(savedRunouts);
   const runoutRow = lookupRunouts.length || savedRunouts.length ? [{
@@ -652,14 +664,21 @@ export function PressingComparison({
                     {savedRelease ? 'Replace the pressing for' : 'Save a pressing for'} {availableCopies.length === 1
                       ? `${selected.title} in ${selectedShelf}` : savedCopyLabel(selected)}?
                   </p>
-                  {savedRelease && lookupRelease ? <dl id={selectionSummaryId} className="grid grid-cols-2 gap-3 border-y border-gray-200 py-2 text-xs">
-                    <ReplacementClue title="Current saved pressing" releaseId={savedRelease} mark={replacementMark(savedRunouts, lookupRunouts)}
-                      details={savedDetails} physical={replacementField && `${replacementField.label} · ${replacementField.savedValue}`}
-                      busy={busy} onRetry={retryDetails} />
-                    <ReplacementClue title="Proposed pressing" releaseId={lookupRelease} mark={replacementMark(lookupRunouts, savedRunouts)}
-                      details={lookupDetails} physical={replacementField && `${replacementField.label} · ${replacementField.lookupValue}`}
-                      busy={busy} onRetry={retryDetails} />
-                  </dl> : <>
+                  {savedRelease && lookupRelease ? <div id={selectionSummaryId} className="grid gap-2 border-y border-gray-200 py-2 text-xs">
+                    <dl className="grid grid-cols-2 gap-3">
+                      <ReplacementClue title="Current saved pressing" releaseId={savedRelease}
+                        label={matchingRunouts?.label ?? replacementField?.label}
+                        value={matchingRunouts?.current.value ?? replacementField?.savedValue}
+                        description={matchingRunouts?.current.description} hasMarks={savedRunouts.some(mark => !!mark.value.trim())}
+                        details={savedDetails} busy={busy} onRetry={retryDetails} />
+                      <ReplacementClue title="Proposed pressing" releaseId={lookupRelease}
+                        label={matchingRunouts?.label ?? replacementField?.label}
+                        value={matchingRunouts?.proposed.value ?? replacementField?.lookupValue}
+                        description={matchingRunouts?.proposed.description} hasMarks={lookupRunouts.some(mark => !!mark.value.trim())}
+                        details={lookupDetails} busy={busy} onRetry={retryDetails} />
+                    </dl>
+                    {replacementNote && <p role="status" className="text-gray-600">{replacementNote}</p>}
+                  </div> : <>
                     {selectedEvidence && <PressingSelectionSummary compact id={selectionSummaryId} searchedNumber={searchedNumber}
                       formats={candidates.map(choice => choice.pressing?.format ?? '')} choice={selectedEvidence}
                       clue={reviewClues[selectedEvidence.releaseId]} />}

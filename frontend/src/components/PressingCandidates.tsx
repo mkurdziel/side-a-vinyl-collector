@@ -3,8 +3,10 @@ import { discogsReleaseSource } from '../albumDisplay';
 import { pressingPinLimit as pinLimit, type usePressingPreparation } from '../hooks/usePressingPreparation';
 import {
   catalogNumberKey,
+  catalogNumberListKey,
   concisePressingValue,
   createPressingDetailsLoader,
+  differingSameSideRunouts,
   matchesPressingMedium,
   preferredCatalogNumber,
   pressingFormatFacts,
@@ -116,7 +118,7 @@ const comparisonFacts = [
   { label: pressingFieldLabels.catalogNumber, read: candidateNumber,
     readFull: (choice: PressingCandidate) => choiceField(choice, 'catalogNumber').split('·')
       .map(number => preferredCatalogNumber(number)).filter(Boolean).join(' · '),
-    compare: (value: string) => [...new Set(value.split('·').map(catalogNumberKey))].sort().join('·') },
+    compare: catalogNumberListKey },
 ];
 
 function comparisonRows(left: PressingCandidate, right?: PressingCandidate, searchedNumber?: string, showAll = false, includeListedFormat = false) {
@@ -131,12 +133,8 @@ function comparisonRows(left: PressingCandidate, right?: PressingCandidate, sear
   const qualifiersDiffer = !!right && formats.every(Boolean) && new Set(formats.map(formatQualifiers)).size > 1;
   if (includeListedFormat || qualifiersDiffer) rows.push({ label: 'Listed format', values: formats, differs: qualifiersDiffer });
   if (right && !showAll) {
-    const markings = choices.map(choice => choice.pressing?.matrixRunouts?.map(marking => marking.value.trim()).filter(Boolean) ?? []);
-    const keys = markings.map(marks => new Set(marks.map(mark => mark.toLowerCase())));
-    if (keys.every(key => key.size) && (keys[0].size !== keys[1].size || [...keys[0]].some(mark => !keys[1].has(mark)))) {
-      const values = markings.map((marks, index) => marks.find(mark => !keys[1 - index].has(mark.toLowerCase())) ?? marks[0]);
-      rows.push({ label: 'Runout marks', values, differs: true });
-    }
+    const pair = differingSameSideRunouts(left.pressing?.matrixRunouts ?? [], right.pressing?.matrixRunouts ?? []);
+    if (pair) rows.push({ label: 'Runout marks', values: [pair.current.value, pair.proposed.value], differs: true });
   }
   return rows.filter(({ values }) => values.some(Boolean));
 }
@@ -154,19 +152,27 @@ const exampleEvidencePriority = [
 const listingEvidenceLabels = ['Listed format', pressingFieldLabels.country, pressingFieldLabels.year];
 const evidenceOrder = [...exampleEvidencePriority.map(evidence => evidence.label), ...listingEvidenceLabels];
 
-function isPhysicalDifference(fact: ReturnType<typeof comparisonRows>[number], sharedNumber: boolean) {
-  return fact.differs && exampleEvidencePriority.some(evidence => evidence.label === fact.label) &&
-    !(sharedNumber && fact.label === pressingFieldLabels.catalogNumber);
+function isPhysicalDifference(fact: ReturnType<typeof comparisonRows>[number]) {
+  return fact.differs && exampleEvidencePriority.some(evidence => evidence.label === fact.label);
 }
 
-function strongestDifference(left: PressingCandidate, right: PressingCandidate, searchedNumber?: string) {
-  const facts = comparisonRows(left, right, searchedNumber);
-  // A number that appears on both copies cannot identify either one by itself.
-  const hasSharedNumber = !!sharedCatalogNumber([left, right], searchedNumber);
-  for (const [priority, evidence] of exampleEvidencePriority.entries()) {
-    const fact = facts.find(row => row.label === evidence.label && isPhysicalDifference(row, hasSharedNumber));
-    if (fact) return { ...evidence, values: fact.values, priority };
-  }
+function physicalEvidenceRank(label: string, sharesCatalogNumber: boolean) {
+  // An additional number is useful, but the shared number cannot identify a copy.
+  return sharesCatalogNumber && label === pressingFieldLabels.catalogNumber ? exampleEvidencePriority.length : evidenceOrder.indexOf(label);
+}
+
+function strongestDifference(left: PressingCandidate, right: PressingCandidate, searchedNumber?: string, includeRunouts = true) {
+  const sharedNumber = sharedCatalogNumber([left, right], searchedNumber)?.number;
+  const rank = (label: string) => physicalEvidenceRank(label, !!sharedNumber);
+  const [fact] = comparisonRows(left, right, searchedNumber)
+    .filter(row => isPhysicalDifference(row) && (includeRunouts || row.label !== 'Runout marks'))
+    .sort((a, b) => rank(a.label) - rank(b.label));
+  const evidence = exampleEvidencePriority.find(option => option.label === fact?.label);
+  if (!evidence) return;
+  return {
+    ...evidence, values: fact.values, priority: rank(fact.label),
+    sharedNumber: fact.label === pressingFieldLabels.catalogNumber ? sharedNumber : undefined,
+  };
 }
 
 function firstAlternative(first: PressingCandidate, choices: readonly PressingCandidate[], searchedNumber?: string) {
@@ -211,7 +217,7 @@ interface PreviewColumn {
   state?: EvidenceState;
 }
 
-export function PressingPreview({ reference, target, searchedNumber, showAll = false, physicalOnly, includeListedFormat = false, runoutRow }: {
+export function PressingPreview({ reference, target, searchedNumber, showAll = false, physicalOnly, includeListedFormat = false, runoutRow, runoutFirst }: {
   reference?: PreviewColumn;
   target: PreviewColumn;
   searchedNumber?: string;
@@ -219,16 +225,18 @@ export function PressingPreview({ reference, target, searchedNumber, showAll = f
   physicalOnly?: boolean;
   includeListedFormat?: boolean;
   runoutRow?: ReactNode;
+  runoutFirst?: boolean;
 }) {
   const columns = reference ? [reference, target] : [target];
   const facts = comparisonRows(columns[0].choice, columns[1]?.choice, searchedNumber, showAll, includeListedFormat);
 
-  // Keep true differences first. A missing value is only worth an early row when it helps explain an uncertain match.
+  // Keep true differences first. A shared number still allows an additional number to be compared.
   const hasSharedNumber = !!reference && !!sharedCatalogNumber([reference.choice, target.choice], searchedNumber);
+  const physicalRank = (label: string) => physicalEvidenceRank(label, !!physicalOnly && hasSharedNumber);
   const differences = facts.filter(fact => physicalOnly
-    ? isPhysicalDifference(fact, hasSharedNumber) && fact.label !== 'Runout marks'
+    ? isPhysicalDifference(fact) && fact.label !== 'Runout marks'
     : fact.differs);
-  if (showAll || physicalOnly) differences.sort((a, b) => evidenceOrder.indexOf(a.label) - evidenceOrder.indexOf(b.label));
+  if (showAll || physicalOnly) differences.sort((a, b) => physicalRank(a.label) - physicalRank(b.label));
   const priority = [...differences, ...facts.filter(fact => !fact.differs && fact.values.every(Boolean)),
     ...facts.filter(fact => fact.values.some(value => !value))];
   const importantMissing = facts.find(fact => fact.values.some(value => !value) && fact.label !== pressingFieldLabels.year);
@@ -249,15 +257,16 @@ export function PressingPreview({ reference, target, searchedNumber, showAll = f
         {pairPosition && label && <span className="rh-pressing-preview__release">{label}</span>}
       </th>)}
     </tr></thead>
-    <tbody>{!runoutRow && (!rows.length || (comparedPair && !differences.length)) && <tr><td colSpan={columns.length + 1}>{checking
+    <tbody>{runoutFirst && runoutRow}{!runoutRow && (!rows.length || (comparedPair && !differences.length)) && <tr><td colSpan={columns.length + 1}>{checking
       ? 'Checking Discogs for listing evidence…' : unavailable ? 'Some Discogs evidence is unavailable.'
         : comparedPair ? 'No confirmed differences in the available facts.' : 'No physical details listed yet.'}</td></tr>}
     {rows.map(({ label, values, differs }) => <tr key={label} className={differs ? 'rh-evidence-priority' : undefined}>
-      <th scope="row">{label}{differs && <span className="rh-pressing-difference">Differs</span>}</th>
+      <th scope="row">{label}{differs && <span className="rh-pressing-difference">{physicalOnly && hasSharedNumber &&
+        label === pressingFieldLabels.catalogNumber ? 'Lists differ' : 'Differs'}</span>}</th>
       {values.map((value, index) => <td key={index} className={value ? undefined : 'text-gray-600'}>
         {value || (columns[index].state === 'pending' ? 'Checking…' : columns[index].state === 'unavailable' ? 'Unavailable' : 'Unlisted')}
       </td>)}
-    </tr>)}{runoutRow}</tbody>
+    </tr>)}{!runoutFirst && runoutRow}</tbody>
   </table>;
 }
 
@@ -526,12 +535,12 @@ export function PressingPairEvidence({ reference, target, searchedNumber, loadDe
     return {
       ...column,
       choice: withPressingEvidence(column.choice, result?.status === 'ready' ? result.details : undefined, 'release'),
-      state: !result ? 'pending' : result.status === 'error' ? 'unavailable' : undefined,
+      state: result ? (result.status === 'error' ? 'unavailable' : undefined) : shouldLoad ? 'pending' : column.state,
     };
   });
   const preview = shouldLoad || columns.some(column => evidence[column.choice.releaseId]) ? full : columns;
   const checkingOverview = shouldLoad && full.some(column => column.state === 'pending');
-  const difference = reference && strongestDifference(preview[0].choice, preview[1].choice, searchedNumber);
+  const difference = reference && strongestDifference(preview[0].choice, preview[1].choice, searchedNumber, runoutsOpen);
   const clueFor = (index: number) => {
     const column = preview[index];
     if (!column) return undefined;
@@ -539,7 +548,12 @@ export function PressingPairEvidence({ reference, target, searchedNumber, loadDe
     const marks = release.pressing?.matrixRunouts;
     const mark = difference && difference.label === 'Runout marks' ? difference.values[index] : marks?.find(item => item.value.trim())?.value;
     if (runoutsOpen && mark) return `Runout · ${mark}`;
-    if (difference && difference.label !== 'Runout marks') return `${difference.label} · ${difference.values[index]}`;
+    if (difference && difference.label !== 'Runout marks') {
+      const value = difference.values[index];
+      if (!difference.sharedNumber || catalogNumberListKey(value) !== catalogNumberKey(difference.sharedNumber)) {
+        return `${difference.label} · ${value}`;
+      }
+    }
     if (!runoutsOpen) return undefined;
     if (column.state === 'pending') return 'Checking runouts…';
     if (column.state === 'unavailable') return 'Runouts unavailable';
@@ -553,8 +567,8 @@ export function PressingPairEvidence({ reference, target, searchedNumber, loadDe
     if (firstClue) onReviewClue?.(firstId, firstClue);
     if (secondId !== undefined && secondClue) onReviewClue?.(secondId, secondClue);
   }, [firstClue, firstId, onReviewClue, secondClue, secondId]);
-  const cue = reference ? summaryDifference?.cue ?? runoutClue : 'Check the sleeve or center label for the catalog number.';
-  const diffSummary = difference ? `${difference.label} differs, ${difference.values.map(value => concisePressingValue(value, 36)).join(' and ')}.`
+  const cue = reference ? difference?.cue ?? runoutClue : 'Check the sleeve or center label for the catalog number.';
+  const diffSummary = difference ? `${difference.label}${difference.sharedNumber ? ' lists differ' : ' differs'}, ${difference.values.map(value => concisePressingValue(value, 36)).join(' and ')}.`
     : 'The pressing is still uncertain.';
   const listSources = full.map(({ choice: { releaseId } }) => {
     const url = discogsReleaseSource(releaseId)?.url;
@@ -573,17 +587,20 @@ export function PressingPairEvidence({ reference, target, searchedNumber, loadDe
     <div className="rh-pressing-check">
       <p className="min-w-0 text-sm font-semibold">{cue}</p>
       {reference && <button type="button" className="rh-lookup-link rh-pressing-runout-action" disabled={disabled}
-        aria-expanded={runoutsOpen} aria-controls={runoutId} aria-description={runoutClue}
+        aria-expanded={runoutsOpen} aria-controls={runoutsOpen ? runoutId : undefined} aria-description={runoutClue}
         onClick={() => setRunoutPreference(!runoutsOpen)}>{runoutsOpen ? 'Hide pair runouts' : 'Check pair runouts'}</button>}
     </div>
+    {difference && difference.sharedNumber && <p className="text-xs text-gray-600">
+      Both listings match {difference.sharedNumber}. Check whether your copy also shows the additional number.
+    </p>}
     <PressingPreview reference={reference && preview[0]} target={reference ? preview[1] : preview[0]} searchedNumber={searchedNumber}
-      physicalOnly={!!reference} runoutRow={<tr id={runoutId} hidden={!runoutsOpen}
+      physicalOnly={!!reference} runoutFirst={difference?.label === 'Runout marks'} runoutRow={runoutsOpen ? <tr id={runoutId}
         aria-label={reference ? 'Runout marks for this pair' : 'Runout marks on this listing'}>
         <th scope="row">Runout marks</th>
-        {runoutsOpen && full.map(({ choice }) => <td key={choice.releaseId}>
+        {full.map(({ choice }) => <td key={choice.releaseId}>
           <CandidateRunout inTable choice={choice} result={evidence[choice.releaseId]} onRetry={retry} disabled={disabled} />
         </td>)}
-      </tr>} />
+      </tr> : undefined} />
     {runoutsOpen && cue !== runoutClue && <p className="text-xs text-gray-600">{runoutClue}</p>}
     {reference && checkReleaseDetails && !checkingOverview && !difference &&
       <p className="text-xs text-gray-600">{diffSummary} {uncertainAction}</p>}
