@@ -9,6 +9,11 @@ type Kind = 'removal' | 'move' | 'pressing' | 'artwork' | 'addition';
 type Receipt = AlbumDetails & Required<UndoReceipt> & { kind: Kind; closed?: true };
 type Entry = Receipt & { undoing?: boolean; issue?: string; tabOnly?: boolean };
 export type CatalogAdditionRecovery = Omit<Entry, 'kind' | 'closed'>;
+export type CatalogAdditionControls = {
+  receipts: readonly CatalogAdditionRecovery[];
+  record: (album: Album, receipt: Required<UndoReceipt>) => void;
+  undo: (albumId: number, undoToken: string) => Promise<boolean>;
+};
 
 export interface RemovalHistoryHandle {
   recordRemoval: (album: AlbumDetails, result?: UndoReceipt) => void;

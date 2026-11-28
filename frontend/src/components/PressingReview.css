@@ -135,6 +135,12 @@
   font-weight: 600;
 }
 
+.rh-pressing-review-clue {
+  color: var(--rh-ink);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
 .rh-pressing-secondary > summary {
   min-block-size: 44px;
   color: var(--rh-ink-2);

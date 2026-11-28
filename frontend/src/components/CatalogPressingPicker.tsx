@@ -33,6 +33,7 @@ export function CatalogPressingPicker({ album, destination, searchedNumber, issu
   const saveInProgress = useRef(false);
   const [selectedId, setSelectedId] = useState<number>();
   const [evidence, setEvidence] = useState<Partial<Record<number, PressingDetails>>>({});
+  const [reviewClues, setReviewClues] = useState<Partial<Record<number, string>>>({});
   const [saving, setSaving] = useState<'pressing' | 'album'>();
   const [unexpectedIssue, setUnexpectedIssue] = useState<string>();
   const releases = album.pressingChoices?.length ? album.pressingChoices : [album];
@@ -55,6 +56,9 @@ export function CatalogPressingPicker({ album, destination, searchedNumber, issu
   const saveIssue = unexpectedIssue ?? issue;
   const recordEvidence = useCallback((releaseId: number, details: PressingDetails) => {
     setEvidence(current => current[releaseId] === details ? current : { ...current, [releaseId]: details });
+  }, []);
+  const recordReviewClue = useCallback((id: number, clue: string) => {
+    setReviewClues(current => current[id] === clue ? current : { ...current, [id]: clue });
   }, []);
 
   useEffect(() => {
@@ -110,7 +114,8 @@ export function CatalogPressingPicker({ album, destination, searchedNumber, issu
         }}>
           <div ref={evidenceRegion} className="rh-pressing-review__evidence px-4 py-2 sm:px-6 sm:py-4" role="region" aria-label="Pressing evidence" tabIndex={0}>
             <PressingCandidates choices={choices} searchedNumber={searchedNumber} selectedId={selectedId}
-              onSelect={setSelectedId} onReadEvidence={recordEvidence} disabled={!!saving || duplicate} preparation={preparation}
+              onSelect={setSelectedId} onReadEvidence={recordEvidence} onReviewClue={recordReviewClue}
+              disabled={!!saving || duplicate} preparation={preparation}
               morePressingsUrl={morePressingsUrl}
               uncertainAction={onSaveWithoutPressing ? 'If you’re unsure, choose Save album only.' : undefined} />
           </div>
@@ -118,7 +123,7 @@ export function CatalogPressingPicker({ album, destination, searchedNumber, issu
             {!duplicate && <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
               <p className="text-xs font-semibold text-gray-900">Save to {shelf}</p>
               {selectedWithEvidence && <PressingSelectionSummary identityOnly id={selectionSummaryId} searchedNumber={searchedNumber}
-                choice={selectedWithEvidence} />}
+                choice={selectedWithEvidence} clue={reviewClues[selectedWithEvidence.releaseId]} />}
               {!pressing && <p id={saveGuidanceId} role="status" className="text-xs text-gray-600">Choose a pressing to save it.</p>}
             </div>}
             {!duplicate && selectionOutsideMedia && <p id={saveGuidanceId} role="status" className="text-xs text-gray-600">

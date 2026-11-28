@@ -45,9 +45,10 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function upload(file: { name: string; type: string; size: number }, viewMode: 'collection' | 'wishlist' = 'collection', onSavePressing?: SavePressing) {
+async function upload(file: { name: string; type: string; size: number }, viewMode: 'collection' | 'wishlist' = 'collection', onSavePressing?: SavePressing,
+  additionRecovery?: Parameters<typeof ImageUploader>[0]['additionRecovery']) {
   await act(async () => {
-    renderer = create(createElement(ImageUploader, { ...props, viewMode, onSavePressing }), {
+    renderer = create(createElement(ImageUploader, { ...props, viewMode, onSavePressing, additionRecovery }), {
       createNodeMock: node => ({ focus: () => focused(node.props.children) }),
     });
   });
@@ -93,8 +94,11 @@ describe('album image uploads', () => {
       { ...coverMatch, id: 2, discogsId: 2, pressing: { catalogNumber: 'ABC-123', country: 'UK' }, coverImageUrl: 'https://example.test/other-edition.jpg' },
       { ...coverMatch, id: 3, discogsId: 3, album: 'Third', masterId: 201 },
     ] });
-    addAlbum.mockResolvedValueOnce({ album: { ...savedAlbum, discogs_id: 2, status: 'wishlist' } });
-    await upload(coverFile, 'wishlist');
+    const album = { ...savedAlbum, discogs_id: 2, status: 'wishlist' as const };
+    const receipt = { undoToken: 'cover-save', expiresAt: new Date(Date.now() + 600_000).toISOString() };
+    const additionRecovery = { receipts: [{ ...album, ...receipt }], record: vi.fn(), undo: vi.fn().mockResolvedValue(true) };
+    addAlbum.mockResolvedValueOnce({ album, ...receipt });
+    await upload(coverFile, 'wishlist', undefined, additionRecovery);
     const opener = { isConnected: true };
     await act(async () => renderer!.root.findAllByProps({ 'aria-label': 'Review pressing · Dummy · Wishlist' })[0]
       .props.onClick({ currentTarget: opener }));
@@ -106,13 +110,18 @@ describe('album image uploads', () => {
     await act(async () => picker.findAllByProps({ type: 'radio' })[1].props.onChange());
     await submit();
     expect(addAlbum).toHaveBeenCalledExactlyOnceWith({ artist: 'Portishead', album: 'Dummy',
-      coverImageUrl: 'https://example.test/cover.jpg', discogsId: 2, status: 'wishlist', applyCatalogReference: true });
+      coverImageUrl: 'https://example.test/cover.jpg', discogsId: 2, status: 'wishlist', applyCatalogReference: true, allowUndo: true });
     expect(renderer!.root.findByProps({ alt: 'Uploaded cover' })).toBeDefined();
     expect(focused).toHaveBeenLastCalledWith('Open saved album');
     const open = renderer!.root.findAllByType('button').find(node => node.children.join('') === 'Open saved album')!;
     props.onOpenSaved.mockResolvedValueOnce('opened');
     await act(async () => open.props.onClick({ currentTarget: opener }));
     expect(props.onOpenSaved).toHaveBeenCalledExactlyOnceWith(23, opener, true);
+    expect(additionRecovery.record).toHaveBeenCalledExactlyOnceWith(album, receipt);
+    const undo = renderer!.root.findAllByType('button').find(node => node.children.join('') === 'Undo add')!;
+    await act(async () => undo.props.onClick());
+    expect(additionRecovery.undo).toHaveBeenCalledExactlyOnceWith(23, 'cover-save');
+    expect(renderer!.root.findAllByProps({ 'aria-label': 'Review pressing · Dummy · Wishlist' })).not.toHaveLength(0);
   });
 
   it('keeps a duplicate outcome in the review with a focused route to the saved album', async () => {

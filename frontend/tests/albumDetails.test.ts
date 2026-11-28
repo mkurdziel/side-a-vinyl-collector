@@ -191,7 +191,7 @@ describe('pressing comparison evidence', () => {
     });
     const savedSelect = renderer!.root.findByType('select');
     await act(async () => button('Compare listings').props.onClick());
-    expect(textOf(renderer!.root.findByType('table'))).toContain('Saved pressing 420');
+    expect(textOf(renderer!.root.findByType('table'))).toContain('Listing A 420Saved pressing');
     expect(textOf(renderer!.root)).toContain('Saved pressing evidence');
     expect(radio(410).props.checked).toBe(false);
     expect(radio(430).props.checked).toBe(false);
@@ -221,7 +221,7 @@ describe('pressing comparison evidence', () => {
     expect(textOf(savedEvidence)).toContain('Release countryUS');
     expect(textOf(savedEvidence)).toContain('S-5233 A-1');
     expect(textOf(renderer!.root)).toContain('Canada');
-    expect(textOf(renderer!.root.findByType('table'))).toContain('Saved pressing 420');
+    expect(textOf(renderer!.root.findByType('table'))).toContain('Listing A 420Saved pressing');
     await act(async () => choose(430));
     const fields = evidenceTable().findByType('tbody').findAllByType('th').map(textOf);
     expect(fields.slice(0, 3)).toEqual(['Release countryDiffers', 'Release yearDiffers', 'Runout markingsDiffers']);
@@ -323,7 +323,7 @@ describe('pressing comparison evidence', () => {
     await act(async () => button('Retry saving pressing').props.onClick());
     expect(onSavePressing).toHaveBeenCalledTimes(2);
     expect(evidenceTable()).toBeUndefined();
-    expect(textOf(renderer!.root.findByType('thead'))).toContain('Saved pressing selected 430');
+    expect(textOf(renderer!.root.findByType('thead'))).toContain('Listing B 430Saved pressing selected');
     expect(textOf(renderer!.root)).toContain('Pressing updated. Saved in Collection · Discogs release 430');
     expect(renderer!.root.findByType('time').props.dateTime).toBe(expiresAt);
     expect(textOf(renderer!.root.findByType('time').parent!)).toContain('here or in Recent library changes.');
@@ -578,6 +578,33 @@ describe('saving a new catalog pressing', () => {
     expect(onSaveWithoutPressing).toHaveBeenCalledOnce();
     expect(onSave).not.toHaveBeenCalled();
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('carries the exact physical clue into the save action after an unchecked comparison jump', async () => {
+    const onSave = vi.fn().mockResolvedValue(true);
+    const options = releases.slice(0, 2).map(release => ({ ...release,
+      pressing: { catalogNumber: 'ABC-123', format: 'Vinyl · LP' },
+    }));
+    getPressingDetails.mockImplementation(async releaseId => ({ pressing: releaseId === 410
+      ? { matrixRunouts: [{ value: 'A-410 ETCHED' }] } : null }));
+    await act(async () => { renderer = create(createPicker({ album: { ...options[0], pressingChoices: options }, onSave })); });
+    await act(async () => button('Compare listings').props.onClick());
+    const first = renderer!.root.findByProps({ type: 'radio', value: 410 });
+    const second = renderer!.root.findByProps({ type: 'radio', value: options[1].discogsId });
+    await act(async () => button('Find release 410').props.onClick());
+    expect(first.props.checked).toBe(false);
+    expect(button('Save pressing').props['aria-disabled']).toBe(true);
+    expect(textOf(first.parent!)).toContain('Runout · A-410 ETCHED');
+    await act(async () => second.props.onChange());
+    expect(textOf(renderer!.root.findByType('footer'))).toContain('No runouts listed');
+    await act(async () => first.props.onChange());
+    expect(textOf(first.parent!)).toContain('Listing A');
+    expect(textOf(renderer!.root.findByType('thead'))).toContain('Listing A 410Selected pressing');
+    const save = button('Save pressing');
+    const summary = renderer!.root.findByProps({ id: save.props['aria-describedby'] });
+    expect(textOf(summary)).toContain('Runout · A-410 ETCHED');
+    await act(async () => renderer!.root.findByType('form').props.onSubmit({ preventDefault: vi.fn() }));
+    expect(onSave).toHaveBeenCalledExactlyOnceWith(options[0]);
   });
 
   it('blocks form submission for a retained selection outside the active media filter', async () => {

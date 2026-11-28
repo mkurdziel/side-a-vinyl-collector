@@ -296,9 +296,11 @@ describe('barcode lookup requests', () => {
       { ...release, id: 17, discogsId: 17, pressing: { catalogNumber: 'ABC-123', country: 'US' } },
       { ...release, id: 19, discogsId: 19, pressing: { catalogNumber: 'ABC-123', country: 'UK' } },
     ] });
-    addAlbum.mockRejectedValueOnce(new ApiError('Could not save. Try again.', 503))
-      .mockResolvedValueOnce({ album: { id: 23, discogs_id: 19 } });
-    await mount(createElement(BarcodeScanner, props));
+    const album = { id: 23, title: 'Dummy', discogs_id: 19, status: 'wishlist' as const };
+    const receipt = { undoToken: 'barcode-save', expiresAt: new Date(Date.now() + 600_000).toISOString() };
+    const additionRecovery = { receipts: [{ ...album, ...receipt }], record: vi.fn(), undo: vi.fn().mockResolvedValue(true) };
+    addAlbum.mockRejectedValueOnce(new ApiError('Could not save. Try again.', 503)).mockResolvedValueOnce({ album, ...receipt });
+    await mount(createElement(BarcodeScanner, { ...props, additionRecovery }));
     await startBarcodeCamera();
     await act(async () => quagga.onDetected.mock.calls[0]![0](result));
     const opener = { isConnected: true };
@@ -315,11 +317,17 @@ describe('barcode lookup requests', () => {
     expect(picker.findAllByProps({ type: 'radio' })[1].props.checked).toBe(true);
     expect(picker.findByProps({ role: 'alert' }).children).toEqual(['Could not save. Try again.']);
     expect(addAlbum).toHaveBeenLastCalledWith({ artist: 'Portishead', album: 'Dummy', discogsId: 19,
-      coverImageUrl: 'https://example.test/cover.jpg', barcode: '0602537340436', status: 'wishlist', applyCatalogReference: true });
+      coverImageUrl: 'https://example.test/cover.jpg', barcode: '0602537340436', status: 'wishlist', applyCatalogReference: true, allowUndo: true });
     await submit();
     expect(renderer!.root.findAllByProps({ type: 'radio' })).toHaveLength(0);
     expect(focused).toHaveBeenLastCalledWith('Open saved album');
     expect(JSON.stringify(renderer!.toJSON())).toContain('Discogs release 19');
+    expect(additionRecovery.record).toHaveBeenCalledExactlyOnceWith(album, receipt);
+    const undo = renderer!.root.findAllByType('button').find(node => node.children.join('') === 'Undo add')!;
+    await act(async () => undo.props.onClick());
+    expect(additionRecovery.undo).toHaveBeenCalledExactlyOnceWith(23, 'barcode-save');
+    expect(renderer!.root.findAllByType('p').some(node => node.children.join('') === 'Barcode 0602537340436')).toBe(true);
+    expect(renderer!.root.findByProps({ 'aria-label': 'Save to · Dummy' }).props.value).toBe('wishlist');
   });
 
   it('requires an album choice and then offers only that album’s pressings', async () => {

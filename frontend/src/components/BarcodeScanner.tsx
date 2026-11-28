@@ -9,16 +9,19 @@ import type { OpenSavedAlbum, SavePressing, UndoPressing } from './PressingCompa
 import { LookupRecovery } from './LookupRecovery';
 import type { ManualAlbumDraft } from './ManualAlbumDialog';
 import { barcodePattern } from '../services/barcodeInput';
+import type { CatalogAdditionControls } from './RemovalHistory';
 
 type BarcodeMatch = BarcodeAlbumMatch & { barcode: string };
 type Shelf = Album['status'];
 type LookupFailure = 'invalid' | 'missing' | 'unavailable';
 type BarcodeChoices = { barcode: string; matches: BarcodeAlbumMatch[]; savedMatch?: BarcodeMatch };
+type FoundBarcode = { status: 'found'; match: BarcodeMatch; selection?: { choices: BarcodeChoices; index: number };
+  catalogLookup?: 'checking' | 'missing' | 'unavailable' };
 type Lookup = { status: 'scanning' | 'looking-up' }
   | { status: 'failed'; reason: LookupFailure; barcode: string }
   | { status: 'choosing'; choices: BarcodeChoices; returnIndex?: number }
-  | { status: 'found'; match: BarcodeMatch; selection?: { choices: BarcodeChoices; index: number }; catalogLookup?: 'checking' | 'missing' | 'unavailable' }
-  | { status: 'saved'; match: BarcodeMatch; destination: Shelf; album?: Album; movedId?: number; restored?: boolean };
+  | FoundBarcode
+  | { status: 'saved'; match: BarcodeMatch; destination: Shelf; album?: Album; movedId?: number; restored?: boolean; previous?: FoundBarcode };
 
 const lookupMessages: Record<LookupFailure, string> = {
   invalid: 'Enter the 8, 12, 13, or 14 digits printed below the barcode.',
@@ -37,6 +40,7 @@ interface BarcodeScannerProps {
   onManual: (draft?: ManualAlbumDraft) => void;
   onMoveSaved: (id: number, title: string) => Promise<boolean>;
   onUndoMove: (id: number) => Promise<boolean>;
+  additionRecovery?: CatalogAdditionControls;
   onOpenSaved: OpenSavedAlbum;
   onSavePressing?: SavePressing;
   onUndoPressing?: UndoPressing;
@@ -48,10 +52,13 @@ interface BarcodeScannerProps {
 
 export const BarcodeScanner = ({
   onClose, onBack, backLabel, initialBarcode, unrecognizedSearchQuery, onSearchByCatalogNumber,
-  onSuccess, onSearchByName, onManual, onMoveSaved, onUndoMove, onOpenSaved, onSavePressing,
+  onSuccess, onSearchByName, onManual, onMoveSaved, onUndoMove, additionRecovery, onOpenSaved, onSavePressing,
   onUndoPressing, onSavedCopyRemoved, lookupShelfEdits, lookupPressingEdits, viewMode,
 }: BarcodeScannerProps) => {
   const [lookup, setLookup] = useState<Lookup>({ status: 'scanning' });
+  const [restoredDestination, setRestoredDestination] = useState<Shelf>();
+  const addition = lookup.status === 'saved' && lookup.album && lookup.previous
+    ? additionRecovery?.receipts.find(receipt => receipt.id === lookup.album?.id && receipt.status === lookup.destination) : undefined;
   const [cameraEnabled, setCameraEnabled] = useState(false);
   const lookupInProgress = useRef(false);
   const [saving, setSaving] = useState<DestinationAction>();
@@ -145,12 +152,14 @@ export const BarcodeScanner = ({
   };
 
   const chooseMatch = (choices: BarcodeChoices, index: number) => {
+    setRestoredDestination(undefined);
     setDuplicateId(undefined);
     setSaveIssue(undefined);
     setLookup({ status: 'found', match: { ...choices.matches[index], barcode: choices.barcode }, selection: { choices, index } });
   };
 
   const editBarcode = () => {
+    setRestoredDestination(undefined);
     lastInput.current = 'manual';
     focusNextScan.current = true;
     setCameraEnabled(false);
@@ -175,16 +184,19 @@ export const BarcodeScanner = ({
       } else if (adding) {
         const reference = confirmed ? catalogSaveReference(confirmed) : release ? catalogAlbumReference(release)
           : { catalogListing: scannedResult.catalogListing ?? undefined };
-        const { album } = await api.addAlbum({
+        const { album, undoToken, expiresAt } = await api.addAlbum({
           artist: scannedResult.artist,
           album: scannedResult.album,
           coverImageUrl: confirmed?.coverImageUrl ?? scannedResult.coverImageUrl,
           ...reference,
           applyCatalogReference: true,
+          ...(confirmed && additionRecovery ? { allowUndo: true } : {}),
           barcode: scannedResult.barcode,
           status: action,
         });
-        setLookup({ status: 'saved', match: scannedResult, destination: action, album });
+        if (undoToken && expiresAt) additionRecovery?.record(album, { undoToken, expiresAt });
+        setLookup({ status: 'saved', match: scannedResult, destination: action, album,
+          previous: undoToken && lookup.status === 'found' ? lookup : undefined });
         onSuccess();
         return true;
       }
@@ -216,6 +228,7 @@ export const BarcodeScanner = ({
   };
 
   const handleScanAnother = () => {
+    setRestoredDestination(undefined);
     completedBarcode.current = lookup.status === 'saved' ? lookup.match.barcode : undefined;
     focusNextScan.current = true;
     setManualBarcode('');
@@ -238,6 +251,22 @@ export const BarcodeScanner = ({
       } else {
         setUndoFailed(true);
       }
+    } finally {
+      saveInProgress.current = false;
+      setUndoing(false);
+    }
+  };
+
+  const undoAddedPressing = async () => {
+    if (!additionRecovery || !addition || lookup.status !== 'saved' || !lookup.previous || saveInProgress.current) return;
+    saveInProgress.current = true;
+    setUndoing(true);
+    setSaveIssue(undefined);
+    try {
+      if (await additionRecovery.undo(addition.id, addition.undoToken)) {
+        setRestoredDestination(lookup.destination);
+        setLookup(lookup.previous);
+      } else setSaveIssue('Couldn’t undo this add. Check the saved album.');
     } finally {
       saveInProgress.current = false;
       setUndoing(false);
@@ -493,7 +522,7 @@ export const BarcodeScanner = ({
                   </div>
                 ) : <SaveDestinationActions
                   albumTitle={scannedResult.album}
-                  preferred={viewMode}
+                  preferred={restoredDestination ?? viewMode}
                   existingStatus={scannedResult.existingStatus ?? undefined}
                   existingMatch={scannedResult.existingMatch}
                   existingAlbumId={scannedResult.existingAlbumId}
@@ -559,7 +588,7 @@ export const BarcodeScanner = ({
               </div>
               <div className="flex flex-wrap gap-2">
                 {lookup.album && <button ref={openSavedButton} type="button" className="rh-lookup-link"
-                  aria-busy={opening} aria-disabled={opening} onClick={event => void openSaved(lookup.album!.id, event.currentTarget)}>
+                  aria-busy={opening} disabled={opening || undoing} onClick={event => void openSaved(lookup.album!.id, event.currentTarget)}>
                   Open saved album
                 </button>}
                 <button type="button" className="rh-primary-action px-4 text-sm font-semibold" disabled={undoing}
@@ -567,6 +596,8 @@ export const BarcodeScanner = ({
                 <button type="button" className="rh-lookup-link" onClick={close} disabled={undoing}>Done</button>
                 {lookup.movedId !== undefined && <button type="button" className="rh-lookup-link" disabled={undoing}
                   onClick={() => void undoSavedMove()}>{undoing ? 'Undoing…' : 'Undo move'}</button>}
+                {addition && <button type="button" className="rh-lookup-link" aria-disabled={undoing} aria-busy={undoing}
+                  onClick={() => void undoAddedPressing()}>{undoing ? 'Undoing add…' : 'Undo add'}</button>}
               </div>
               {saveIssue && <p role="alert" className="text-sm text-red-600">{saveIssue}</p>}
               {undoFailed && lookup.movedId !== undefined && (

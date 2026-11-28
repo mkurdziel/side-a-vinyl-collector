@@ -4,6 +4,7 @@ import { ModalDialog } from './ModalDialog';
 import { SaveDestinationActions, type DestinationAction } from './SaveDestinationActions';
 import { applyLookupPressingEdits, applyLookupShelfEdits, catalogAlbumReference, catalogSaveReference, catalogSource, type LookupPressingEdits, type LookupShelfEdits } from '../albumDisplay';
 import { CatalogPressingPicker } from './CatalogPressingPicker';
+import type { CatalogAdditionControls } from './RemovalHistory';
 import type { OpenSavedAlbum, SavePressing, UndoPressing } from './PressingComparison';
 import { LookupRecovery } from './LookupRecovery';
 import type { ManualAlbumDraft } from './ManualAlbumDialog';
@@ -15,6 +16,7 @@ interface ImageUploaderProps {
   onClose: () => void;
   onBack?: () => void;
   onSuccess: () => void;
+  additionRecovery?: CatalogAdditionControls;
   onSearchByName: (query?: string, draft?: ManualAlbumDraft) => void;
   onManual: (draft?: ManualAlbumDraft) => void;
   onMoveSaved: (id: number, title: string) => Promise<boolean>;
@@ -27,7 +29,7 @@ interface ImageUploaderProps {
   viewMode: 'collection' | 'wishlist';
 }
 
-export const ImageUploader = ({ onClose, onBack, onSuccess, onSearchByName, onManual, onMoveSaved, onOpenSaved, onSavePressing,
+export const ImageUploader = ({ onClose, onBack, onSuccess, additionRecovery, onSearchByName, onManual, onMoveSaved, onOpenSaved, onSavePressing,
   onUndoPressing, onSavedCopyRemoved, lookupShelfEdits, lookupPressingEdits, viewMode }: ImageUploaderProps) => {
   const [analyzing, setAnalyzing] = useState(false);
   const [matches, setMatches] = useState<DiscogsAlbum[]>([]);
@@ -38,6 +40,8 @@ export const ImageUploader = ({ onClose, onBack, onSuccess, onSearchByName, onMa
   const [duplicateFocusId, setDuplicateFocusId] = useState<number>();
   const [saveIssue, setSaveIssue] = useState<{ id: number; message: string }>();
   const [receipt, setReceipt] = useState<{ album: Album; matchId: number }>();
+  const [restoredDestination, setRestoredDestination] = useState<{ matchId: number; shelf: Shelf }>();
+  const addition = receipt && additionRecovery?.receipts.find(item => item.id === receipt.album.id && item.status === receipt.album.status);
   const [opening, setOpening] = useState(false);
   const [pressingReview, setPressingReview] = useState<{ album: CoverMatch; destination: Shelf }>();
   const saveInProgress = useRef(false);
@@ -45,6 +49,7 @@ export const ImageUploader = ({ onClose, onBack, onSuccess, onSearchByName, onMa
   const fileInput = useRef<HTMLInputElement>(null);
   const outcomeHeading = useRef<HTMLHeadingElement>(null);
   const focusUpload = useRef(false);
+  const focusMatches = useRef(false);
   const reviewOpener = useRef<HTMLButtonElement>(null);
   const openReceiptButton = useRef<HTMLButtonElement>(null);
   const duplicateButton = useRef<HTMLButtonElement>(null);
@@ -65,7 +70,10 @@ export const ImageUploader = ({ onClose, onBack, onSuccess, onSearchByName, onMa
     }
   }, [analyzing, analysisError, matches, imagePreview]);
   useLayoutEffect(() => {
-    if (!pressingReview) (openReceiptButton.current ?? duplicateButton.current)?.focus();
+    if (focusMatches.current && !receipt) {
+      focusMatches.current = false;
+      outcomeHeading.current?.focus();
+    } else if (!pressingReview) (openReceiptButton.current ?? duplicateButton.current)?.focus();
   }, [duplicates, pressingReview, receipt]);
 
   const clearPhoto = () => {
@@ -76,6 +84,7 @@ export const ImageUploader = ({ onClose, onBack, onSuccess, onSearchByName, onMa
     setExtractedInfo(null);
     setAnalysisError('');
     setReceipt(undefined);
+    setRestoredDestination(undefined);
     setSaveIssue(undefined);
   };
 
@@ -155,14 +164,16 @@ export const ImageUploader = ({ onClose, onBack, onSuccess, onSearchByName, onMa
         onClose();
         return true;
       } else if (adding) {
-        const { album } = await api.addAlbum({
+        const { album, undoToken, expiresAt } = await api.addAlbum({
           artist: match.artist,
           album: match.album,
           coverImageUrl: match.coverImageUrl,
           ...(confirmed ? catalogSaveReference(confirmed) : catalogAlbumReference(match)),
           applyCatalogReference: true,
+          ...(confirmed && additionRecovery ? { allowUndo: true } : {}),
           status: action,
         });
+        if (undoToken && expiresAt) additionRecovery?.record(album, { undoToken, expiresAt });
         setReceipt({ album, matchId: match.discogsId });
         onSuccess();
         return true;
@@ -209,6 +220,21 @@ export const ImageUploader = ({ onClose, onBack, onSuccess, onSearchByName, onMa
 
   const close = () => {
     if (!saveInProgress.current) onClose();
+  };
+
+  const undoAddedPressing = async () => {
+    if (!additionRecovery || !addition || !receipt || saveInProgress.current) return;
+    saveInProgress.current = true;
+    setSaveIssue(undefined);
+    try {
+      if (await additionRecovery.undo(addition.id, addition.undoToken)) {
+        setRestoredDestination({ matchId: receipt.matchId, shelf: receipt.album.status });
+        focusMatches.current = true;
+        setReceipt(undefined);
+      } else setSaveIssue({ id: receipt.matchId, message: 'Couldn’t undo this add. Check the saved album.' });
+    } finally {
+      saveInProgress.current = false;
+    }
   };
 
   return (
@@ -300,9 +326,11 @@ export const ImageUploader = ({ onClose, onBack, onSuccess, onSearchByName, onMa
               </div>
               {saveIssue && <p role="alert" className="text-sm text-red-600">{saveIssue.message}</p>}
               <button ref={openReceiptButton} type="button" className="rh-primary-action px-3 text-sm font-semibold"
-                aria-busy={opening} aria-disabled={opening} onClick={event => void openSaved(receipt.album.id, event.currentTarget, receipt.matchId)}>
+                aria-busy={opening} disabled={opening || addition?.undoing} onClick={event => void openSaved(receipt.album.id, event.currentTarget, receipt.matchId)}>
                 Open saved album
               </button>
+              {addition && <button type="button" className="rh-lookup-link" aria-disabled={addition.undoing} aria-busy={addition.undoing}
+                onClick={() => void undoAddedPressing()}>{addition.undoing ? 'Undoing add…' : 'Undo add'}</button>}
             </div>
           )}
 
@@ -347,7 +375,7 @@ export const ImageUploader = ({ onClose, onBack, onSuccess, onSearchByName, onMa
                           </div>
                         ) : <SaveDestinationActions
                           albumTitle={match.album}
-                          preferred={viewMode}
+                          preferred={restoredDestination?.matchId === match.discogsId ? restoredDestination.shelf : viewMode}
                           existingStatus={existingStatus}
                           existingMatch={match.existingMatch}
                           existingAlbumId={match.existingAlbumId}
