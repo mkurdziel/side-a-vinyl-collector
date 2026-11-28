@@ -507,7 +507,7 @@ describe('saving a new catalog pressing', () => {
     const submit = () => renderer!.root.findByType('form').props.onSubmit({ preventDefault: vi.fn() });
     expect(candidate.props.checked).toBe(false);
     expect(button('Save pressing').props['aria-disabled']).toBe(true);
-    expect(button('Save without pressing').props['aria-label']).toBe('Save without pressing to Wishlist');
+    expect(button('Save album only').props['aria-label']).toBe('Save album only to Wishlist');
     const footer = renderer!.root.findByType('footer');
     expect(textOf(footer)).toContain('Save to Wishlist');
     expect(textOf(footer.findByProps({ id: button('Save pressing').props['aria-describedby'] }))).toBe('Choose a pressing to save it.');
@@ -517,11 +517,12 @@ describe('saving a new catalog pressing', () => {
     expect(button('Compare listings')).toBeUndefined();
     await act(async () => button('Inspect listing evidence').props.onClick());
     expect(textOf(renderer!.root.findByType('thead'))).toBe('EvidenceCatalog listing 410');
-    await act(async () => button('Check runout marks').props.onClick());
+    expect(button('Check runout marks')).toBeUndefined();
     await act(async () => button('Retry runout markings').props.onClick());
     expect(getPressingDetails.mock.calls.map(([id]) => id)).toEqual([410, 410]);
-    expect(textOf(renderer!.root)).toContain('Discogs lists no runout markings for release 410.');
-    expect(button('Save without pressing').props['aria-disabled']).toBe(false);
+    expect(textOf(renderer!.root.findByProps({ 'aria-label': 'Runout marks on this listing' })))
+      .toContain('Discogs lists no runout markings for this release.');
+    expect(button('Save album only').props['aria-disabled']).toBe(false);
     await act(async () => candidate.props.onChange());
     expect(button('Save pressing').props['aria-disabled']).toBe(false);
     await act(async () => submit());
@@ -569,7 +570,7 @@ describe('saving a new catalog pressing', () => {
     await act(async () => button('Compare listings').props.onClick());
     await act(async () => button('Check runout marks').props.onClick());
     expect(textOf(renderer!.root)).toContain('Discogs lists no runout markings');
-    const saveWithout = 'Save without pressing';
+    const saveWithout = 'Save album only';
     const commit = renderer!.root.findByProps({ 'aria-label': 'Save album' });
     expect(commit.findAllByType('button').map(textOf)).toContain(saveWithout);
     expect(textOf(commit)).toContain('Save to Collection');
@@ -594,7 +595,7 @@ describe('saving a new catalog pressing', () => {
     await act(async () => renderer!.root.findByProps({ type: 'radio', value: 410 }).props.onChange());
     await act(async () => select.props.onChange({ target: { value: 'CD' } }));
     expect(button('Save pressing').props['aria-disabled']).toBe(true);
-    expect(button('Save without pressing').props['aria-disabled']).toBe(false);
+    expect(button('Save album only').props['aria-disabled']).toBe(false);
     await act(async () => submit());
     expect(onSave).not.toHaveBeenCalled();
     await act(async () => button('Show selected pressing in All media').props.onClick());
@@ -622,7 +623,7 @@ describe('pressing choices on save results', () => {
       }));
     });
     await act(async () => renderer!.root.findByType('select').props.onChange({ target: { value: 'wishlist' } }));
-    const action = source === 'catalog' ? `Save album only to Wishlist · ${catalogLabel}` : `Save without pressing to Wishlist · ${album.title}`;
+    const action = `Save album only to Wishlist · ${source === 'catalog' ? catalogLabel : album.title}`;
     expect(description(action)).toBe('Save the album to Wishlist and identify its pressing later. Review to confirm an exact Discogs release.');
     const opener = { focus: vi.fn() };
     await act(async () => renderer!.root.findByProps({ 'aria-label': action }).props.onClick({ currentTarget: opener }));

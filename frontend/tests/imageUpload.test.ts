@@ -76,7 +76,7 @@ describe('album image uploads', () => {
     const destination = renderer!.root.findByProps({ 'aria-label': 'Save to · Dummy' });
     expect(destination.props.value).toBe('wishlist');
     await act(async () => destination.props.onChange({ target: { value: 'collection' } }));
-    await act(async () => renderer!.root.findByProps({ 'aria-label': 'Save without pressing to Collection · Dummy' }).props.onClick());
+    await act(async () => renderer!.root.findByProps({ 'aria-label': 'Save album only to Collection · Dummy' }).props.onClick());
     expect(addAlbum).toHaveBeenCalledExactlyOnceWith({ artist: 'Portishead', album: 'Dummy',
       coverImageUrl: 'https://example.test/cover.jpg', catalogListing: { source: 'discogs', kind: 'master', id: 200 },
       status: 'collection', applyCatalogReference: true });
@@ -96,7 +96,7 @@ describe('album image uploads', () => {
     addAlbum.mockResolvedValueOnce({ album: { ...savedAlbum, discogs_id: 2, status: 'wishlist' } });
     await upload(coverFile, 'wishlist');
     const opener = { isConnected: true };
-    await act(async () => renderer!.root.findAllByProps({ 'aria-label': 'Choose a pressing to add · Dummy · Wishlist' })[0]
+    await act(async () => renderer!.root.findAllByProps({ 'aria-label': 'Review pressing · Dummy · Wishlist' })[0]
       .props.onClick({ currentTarget: opener }));
     const picker = renderer!.root.findByType('form');
     const submit = () => act(async () => picker.props.onSubmit({ preventDefault: vi.fn() }));
@@ -121,10 +121,10 @@ describe('album image uploads', () => {
     props.onOpenSaved.mockResolvedValueOnce('opened');
     await upload(coverFile);
     const opener = { isConnected: true };
-    await act(async () => renderer!.root.findByProps({ 'aria-label': 'Choose a pressing to add · Dummy · Collection' })
+    await act(async () => renderer!.root.findByProps({ 'aria-label': 'Review pressing · Dummy · Collection' })
       .props.onClick({ currentTarget: opener }));
     const picker = renderer!.root.findByType('form');
-    const withoutPressing = picker.findByProps({ 'aria-label': 'Save without pressing to Collection' });
+    const withoutPressing = picker.findByProps({ 'aria-label': 'Save album only to Collection' });
     await act(async () => withoutPressing.props.onClick());
     expect(picker.findByProps({ role: 'alert' }).children).toEqual(['This album is already saved.']);
     expect(focused).toHaveBeenLastCalledWith('Open saved album');

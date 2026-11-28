@@ -1054,7 +1054,7 @@ describe('library and catalog search', () => {
     await act(async () => button('Review pressing · Giant Steps by John Coltrane, 2019, Discogs release 101')
       .props.onClick({ currentTarget: { closest: () => null } }));
     expect(addAlbum).not.toHaveBeenCalled();
-    await act(async () => button('Save without pressing to Collection').props.onClick());
+    await act(async () => button('Save album only to Collection').props.onClick());
     expect(addAlbum).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       status: 'collection', applyCatalogReference: true, catalogListing: { source: 'discogs', kind: 'master', id: 60 },
     }));

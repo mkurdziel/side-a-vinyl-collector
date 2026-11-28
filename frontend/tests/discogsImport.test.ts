@@ -552,7 +552,7 @@ describe('Discogs import', () => {
     expect(getPressingDetails).not.toHaveBeenCalled();
     await openPressingComparison();
     expect(getPressingDetails.mock.calls.map(([id]) => id)).toEqual([1, 4]);
-    await act(async () => findButton('Check pair runouts').props.onClick());
+    expect(findButton('Hide pair runouts').props['aria-expanded']).toBe(true);
     expect(getPressingDetails.mock.calls.map(([id]) => id)).toEqual([1, 4]);
     expect(renderer.root.findAllByType('li').flatMap(node => node.children).some(child => typeof child !== 'string' && child.children.includes('ETCHED-4'))).toBe(true);
     await act(async () => findButton('Go to Discogs release 1').props.onClick());
@@ -790,7 +790,7 @@ describe('Discogs import', () => {
     const scope = renderer.root.findByProps({ 'aria-label': 'Pressings of Dummy by Portishead' });
     await openPressingComparison(scope);
     expect(scope.findByType('table').findAllByType('th').map(node => node.children.map(child =>
-      typeof child === 'string' ? child : child.children.join('')).join(''))).toEqual(expect.arrayContaining(['Catalog number', 'Discogs 1', 'Discogs 4']));
+      typeof child === 'string' ? child : child.children.join('')).join(''))).toEqual(expect.arrayContaining(['Runout marks', 'Discogs 1', 'Discogs 4']));
     expect(releaseChoice(1).props.checked).toBe(false);
     expect(releaseChoice(4).props.checked).toBe(false);
 

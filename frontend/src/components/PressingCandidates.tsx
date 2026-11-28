@@ -109,7 +109,7 @@ const comparisonFacts = [
   { label: 'Record type', read: (choice: PressingCandidate) => pressingFormatFacts(choiceField(choice, 'format')).type },
   { label: 'Speed', read: (choice: PressingCandidate) => pressingFormatFacts(choiceField(choice, 'format')).speed },
   { label: pressingFieldLabels.label, read: (choice: PressingCandidate) => summaryField(choice, 'label'),
-    readFull: (choice: PressingCandidate) => choiceField(choice, 'label') },
+    readFull: (choice: PressingCandidate) => choiceField(choice, 'label').split(' · ', 1)[0] },
   { label: pressingFieldLabels.country, read: (choice: PressingCandidate) => choiceField(choice, 'country') },
   { label: pressingFieldLabels.year, read: (choice: PressingCandidate) => choiceField(choice, 'year') },
   { label: pressingFieldLabels.catalogNumber, read: candidateNumber,
@@ -141,23 +141,29 @@ function comparisonRows(left: PressingCandidate, right?: PressingCandidate, sear
 }
 
 const exampleEvidencePriority = [
+  { label: 'Runout marks', cue: runoutClue },
   { label: pressingFieldLabels.catalogNumber, cue: 'Check the sleeve or label.' },
   { label: pressingFieldLabels.label, cue: 'Check the center label.' },
-  { label: 'Runout marks', cue: runoutClue },
   { label: 'Mix', cue: 'Check the sleeve or label.' },
   { label: 'Format', cue: 'Check your media.' },
   { label: 'Size', cue: 'Check the record size.' },
   { label: 'Speed', cue: 'Check the center label.' },
   { label: 'Record type', cue: 'Check the sleeve.' },
-  { label: 'Listed format', cue: 'Check the edition details on your sleeve.' },
-  { label: pressingFieldLabels.country, prefix: 'Discogs markets · ', cue: 'Check the label or etched marks.' },
-  { label: pressingFieldLabels.year, prefix: 'Discogs release years · ', cue: 'Check the label or etched marks.' },
 ];
+const listingEvidenceLabels = ['Listed format', pressingFieldLabels.country, pressingFieldLabels.year];
+const evidenceOrder = [...exampleEvidencePriority.map(evidence => evidence.label), ...listingEvidenceLabels];
 
-function strongestDifference(left: PressingCandidate, right: PressingCandidate, searchedNumber?: string, showAll = false) {
-  const facts = comparisonRows(left, right, searchedNumber, showAll);
+function isPhysicalDifference(fact: ReturnType<typeof comparisonRows>[number], sharedNumber: boolean) {
+  return fact.differs && exampleEvidencePriority.some(evidence => evidence.label === fact.label) &&
+    !(sharedNumber && fact.label === pressingFieldLabels.catalogNumber);
+}
+
+function strongestDifference(left: PressingCandidate, right: PressingCandidate, searchedNumber?: string) {
+  const facts = comparisonRows(left, right, searchedNumber);
+  // A number that appears on both copies cannot identify either one by itself.
+  const hasSharedNumber = !!sharedCatalogNumber([left, right], searchedNumber);
   for (const [priority, evidence] of exampleEvidencePriority.entries()) {
-    const fact = facts.find(row => row.label === evidence.label && row.differs);
+    const fact = facts.find(row => row.label === evidence.label && isPhysicalDifference(row, hasSharedNumber));
     if (fact) return { ...evidence, values: fact.values, priority };
   }
 }
@@ -184,64 +190,62 @@ function firstAlternative(first: PressingCandidate, choices: readonly PressingCa
 }
 
 function exampleCue(example: PressingCandidate, reference?: PressingCandidate, searchedNumber?: string) {
-  if (!reference) return { guidance: 'Check the number and label on your copy.' };
+  const checkNumber = 'Look for the catalog number on your sleeve or center label.';
+  if (!reference) return { guidance: checkNumber };
   const difference = strongestDifference(reference, example, searchedNumber);
   if (difference) {
-    const values = difference.values.map(value => concisePressingValue(value, 20)).join(' / ');
     return {
-      difference: `${difference.prefix ?? ''}${values}.`,
+      difference: `${difference.values.map(value => concisePressingValue(value, 20)).join(' / ')}.`,
       guidance: difference.cue,
-      describeMarket: difference.label === pressingFieldLabels.country,
     };
   }
-  return { guidance: 'Look for etched or stamped marks just inside the last track.' };
+  return { guidance: runoutClue };
 }
 
 interface PreviewColumn {
   choice: PressingCandidate;
+  listing?: PressingCandidate;
   label: string;
   state?: EvidenceState;
 }
 
-export function PressingPreview({ reference, target, searchedNumber, showAll = false, cue, cueAction, includeListedFormat = false }: {
+export function PressingPreview({ reference, target, searchedNumber, showAll = false, physicalOnly, includeListedFormat = false, runoutRow }: {
   reference?: PreviewColumn;
   target: PreviewColumn;
   searchedNumber?: string;
   showAll?: boolean;
-  cue?: string;
-  cueAction?: ReactNode;
+  physicalOnly?: boolean;
   includeListedFormat?: boolean;
+  runoutRow?: ReactNode;
 }) {
   const columns = reference ? [reference, target] : [target];
   const facts = comparisonRows(columns[0].choice, columns[1]?.choice, searchedNumber, showAll, includeListedFormat);
 
   // Keep true differences first. A missing value is only worth an early row when it helps explain an uncertain match.
-  const differences = facts.filter(fact => fact.differs);
-  const priorityLabels = exampleEvidencePriority.map(evidence => evidence.label);
-  if (showAll || cue) differences.sort((a, b) => priorityLabels.indexOf(a.label) - priorityLabels.indexOf(b.label));
+  const hasSharedNumber = !!reference && !!sharedCatalogNumber([reference.choice, target.choice], searchedNumber);
+  const differences = facts.filter(fact => physicalOnly
+    ? isPhysicalDifference(fact, hasSharedNumber) && fact.label !== 'Runout marks'
+    : fact.differs);
+  if (showAll || physicalOnly) differences.sort((a, b) => evidenceOrder.indexOf(a.label) - evidenceOrder.indexOf(b.label));
   const priority = [...differences, ...facts.filter(fact => !fact.differs && fact.values.every(Boolean)),
     ...facts.filter(fact => fact.values.some(value => !value))];
   const importantMissing = facts.find(fact => fact.values.some(value => !value) && fact.label !== pressingFieldLabels.year);
   const lead = reference && !showAll ? differences : priority;
   const rows = showAll ? priority : lead.slice(0, 3);
-  if (rows.length < 3 && !showAll && importantMissing && !rows.includes(importantMissing)) rows.push(importantMissing);
+  if (rows.length < 3 && !showAll && !physicalOnly && importantMissing && !rows.includes(importantMissing)) rows.push(importantMissing);
   const checking = columns.some(column => column.state === 'pending');
   const unavailable = columns.some(column => column.state === 'unavailable');
   const comparedPair = reference && !showAll;
 
   return <table className="rh-pressing-table rh-pressing-preview">
-    <caption className={cue ? 'rh-pressing-preview__cue' : 'sr-only'}>
-      <span className={cueAction ? 'rh-pressing-preview__cue-actions' : undefined}>
-        {cue ?? (showAll ? 'Full listing evidence' : 'Pressing evidence preview')}{cueAction}
-      </span>
-    </caption>
+    <caption className="sr-only">{showAll ? 'Full listing evidence' : 'Physical evidence'}</caption>
     <thead><tr>
       <th scope="col">Evidence</th>
       {columns.map(({ choice, label }) => <th key={choice.releaseId} scope="col">
         {label} <span className="rh-pressing-preview__release">{choice.releaseId}</span>
       </th>)}
     </tr></thead>
-    <tbody>{(!rows.length || (comparedPair && !differences.length)) && <tr><td colSpan={columns.length + 1}>{checking
+    <tbody>{!runoutRow && (!rows.length || (comparedPair && !differences.length)) && <tr><td colSpan={columns.length + 1}>{checking
       ? 'Checking Discogs for listing evidence…' : unavailable ? 'Some Discogs evidence is unavailable.'
         : comparedPair ? 'No confirmed differences in the available facts.' : 'No physical details listed yet.'}</td></tr>}
     {rows.map(({ label, values, differs }) => <tr key={label} className={differs ? 'rh-evidence-priority' : undefined}>
@@ -249,7 +253,7 @@ export function PressingPreview({ reference, target, searchedNumber, showAll = f
       {values.map((value, index) => <td key={index} className={value ? undefined : 'text-gray-600'}>
         {value || (columns[index].state === 'pending' ? 'Checking…' : columns[index].state === 'unavailable' ? 'Unavailable' : 'Unlisted')}
       </td>)}
-    </tr>)}</tbody>
+    </tr>)}{runoutRow}</tbody>
   </table>;
 }
 
@@ -303,16 +307,6 @@ export function PressingPairSelects({ choices, firstId, secondId, onChangeFirst,
       ))}
     </div>
   );
-}
-
-function RecordEvidenceHelp() {
-  return <details className="rh-pressing-secondary text-sm text-gray-600">
-    <summary>Where to check your record</summary>
-    <div className="grid max-w-prose gap-2 pb-2">
-      <p>Look for the catalog number, label name, and mono or stereo on the sleeve or center label. Look for etched or stamped runout marks in the smooth band just inside the last track.</p>
-      <p>Discogs release country describes the market for the release. It can differ from where your record was made.</p>
-    </div>
-  </details>;
 }
 
 function PressingFacts({ choice, varying, formats, searchedNumber, compact }: {
@@ -450,48 +444,49 @@ function EvidenceRequest({ releaseId, loadDetails, onResult }: {
   return null;
 }
 
-function CandidateRunout({ choice, result, onRetry, disabled, fullEvidence = false }: {
+function CandidateRunout({ choice, result, onRetry, disabled, inTable }: {
   choice: PressingCandidate;
   result?: EvidenceResult;
   onRetry: (releaseId: number) => void;
   disabled?: boolean;
-  fullEvidence?: boolean;
+  inTable?: boolean;
 }) {
   const { releaseId } = choice;
   const heading = useRef<HTMLParagraphElement>(null);
   const markings = choice.pressing?.matrixRunouts ?? [];
 
-  const evidenceFailed = fullEvidence && result?.status === 'error';
-  const message = evidenceFailed ? 'Couldn’t load full Discogs evidence.' : markings.length ? 'Runout markings loaded.' : !result ? 'Checking Discogs…'
+  const failed = result?.status === 'error';
+  const message = markings.length ? 'Runout markings loaded.' : !result ? 'Checking Discogs…'
     : result.status === 'error' ? 'Couldn’t load runout markings.' : 'Discogs lists no runout markings for this release.';
 
   return (
-    <div className="min-w-0 px-2 py-2 text-sm [overflow-wrap:anywhere]">
-      <p ref={heading} tabIndex={-1} className="mb-0.5 font-semibold">
+    <div className={`min-w-0 [overflow-wrap:anywhere] ${inTable ? '' : 'px-2 py-2 text-sm'}`}>
+      <p ref={heading} tabIndex={-1} className={inTable ? 'sr-only' : 'mb-0.5 font-semibold'}>
         Runout markings<span className="sr-only"> for Discogs release {releaseId}</span>
       </p>
-      <p role="status" className={markings.length && !evidenceFailed ? 'sr-only' : 'text-gray-600'}>
+      <p role="status" className={markings.length ? 'sr-only' : 'text-gray-600'}>
         <span className="sr-only">Discogs release {releaseId}. </span>{message}
       </p>
-      {(evidenceFailed || (!markings.length && result?.status === 'error')) && (
+      {failed && !markings.length && (
         <button type="button" className="rh-lookup-link -ml-2" disabled={disabled}
-          aria-label={`Retry ${fullEvidence ? 'evidence' : 'runout markings'} for Discogs release ${releaseId}`}
+          aria-label={`Retry runout markings for Discogs release ${releaseId}`}
           onClick={() => {
             heading.current?.focus({ preventScroll: true });
             onRetry(releaseId);
-          }}>{fullEvidence ? 'Retry evidence' : 'Retry runout markings'}</button>
+          }}>Retry runout markings</button>
       )}
       {markings.length > 0 && <RunoutMarkings markings={markings} />}
     </div>
   );
 }
 
-export function PressingPairEvidence({ reference, target, searchedNumber, loadDetails, onLocate, canLocate, locateContext, unavailableLocation,
+export function PressingPairEvidence({ reference, target, searchedNumber, loadDetails, onReadEvidence, onLocate, canLocate, locateContext, unavailableLocation,
   disabled, uncertainAction, announceChanges, children }: {
   reference?: PreviewColumn;
   target: PreviewColumn;
   searchedNumber?: string;
   loadDetails?: LoadPressingDetails;
+  onReadEvidence?: (releaseId: number, details: PressingDetails) => void;
   onLocate?: (releaseId: number) => void;
   canLocate?: (releaseId: number) => boolean;
   locateContext?: (releaseId: number) => string | undefined;
@@ -503,16 +498,20 @@ export function PressingPairEvidence({ reference, target, searchedNumber, loadDe
 }) {
   const runoutId = useId();
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const [runoutsOpen, setRunoutsOpen] = useState(false);
+  const [runoutPreference, setRunoutPreference] = useState<boolean>();
   const [loadLocally] = useState(createPressingDetailsLoader);
   const [evidence, setEvidence] = useState<Partial<Record<number, EvidenceResult>>>({});
+  const reportEvidence = useRef(onReadEvidence);
+  useEffect(() => { reportEvidence.current = onReadEvidence; }, [onReadEvidence]);
   const record = useCallback((releaseId: number, result: EvidenceResult) => {
     setEvidence(current => ({ ...current, [releaseId]: result }));
+    if (result.status === 'ready' && result.details) reportEvidence.current?.(releaseId, result.details);
   }, []);
   const retry = (releaseId: number) => setEvidence(current => ({ ...current, [releaseId]: undefined }));
   const columns = reference ? [reference, target] : [target];
-  const summaryDifference = reference && strongestDifference(reference.choice, target.choice, searchedNumber);
-  const checkReleaseDetails = !!reference && !summaryDifference;
+  const summaryDifference = reference && strongestDifference(reference.listing ?? reference.choice, target.listing ?? target.choice, searchedNumber);
+  const checkReleaseDetails = !summaryDifference;
+  const runoutsOpen = runoutPreference ?? checkReleaseDetails;
   const shouldLoad = checkReleaseDetails || detailsOpen || runoutsOpen;
   const full: PreviewColumn[] = columns.map(column => {
     const result = evidence[column.choice.releaseId];
@@ -522,35 +521,43 @@ export function PressingPairEvidence({ reference, target, searchedNumber, loadDe
       state: !result ? 'pending' : result.status === 'error' ? 'unavailable' : undefined,
     };
   });
-  const preview = checkReleaseDetails || runoutsOpen ? full : columns;
-  const checkingOverview = checkReleaseDetails && full.some(column => column.state === 'pending');
+  const preview = shouldLoad || columns.some(column => evidence[column.choice.releaseId]) ? full : columns;
+  const checkingOverview = shouldLoad && full.some(column => column.state === 'pending');
   const difference = reference && strongestDifference(preview[0].choice, preview[1].choice, searchedNumber);
-  const cue = reference ? (difference?.label === pressingFieldLabels.country ? 'Check the label. Release market is where sold.'
-    : difference?.cue ?? runoutClue) : 'Check the sleeve or center label for the catalog number.';
+  const cue = reference ? summaryDifference?.cue ?? runoutClue : 'Check the sleeve or center label for the catalog number.';
   const diffSummary = difference ? `${difference.label} differs, ${difference.values.map(value => concisePressingValue(value, 36)).join(' and ')}.`
-    : 'No confirmed differences in the listing preview.';
-  const runouts = (withSources: boolean) => full.map(({ choice }) => {
-    const source = withSources && discogsReleaseSource(choice.releaseId);
-    return <div key={choice.releaseId} className="min-w-0">
-      {source && source.url && <a className="rh-comparison-source text-xs" href={source.url} target="_blank" rel="noreferrer">
-        Release {choice.releaseId} on Discogs<span className="sr-only"> (opens in a new tab)</span>
+    : 'The pressing is still uncertain.';
+  const listSources = full.map(({ choice: { releaseId } }) => {
+    const url = discogsReleaseSource(releaseId)?.url;
+    return <div key={releaseId}>
+      {url && <a className="rh-comparison-source text-xs" href={url} target="_blank" rel="noreferrer">
+        Release {releaseId} on Discogs<span className="sr-only"> (opens in a new tab)</span>
       </a>}
-      {!withSources && <p className="px-2 pt-2 text-xs font-medium">Discogs release {choice.releaseId}</p>}
-      {(!withSources || !runoutsOpen) && <CandidateRunout fullEvidence choice={choice} result={evidence[choice.releaseId]} onRetry={retry} disabled={disabled} />}
+      {!runoutsOpen && evidence[releaseId]?.status === 'error' && <button type="button" className="rh-lookup-link text-left" disabled={disabled}
+        onClick={() => retry(releaseId)}>Retry details for release {releaseId}</button>}
     </div>;
   });
 
   return <>
     {shouldLoad && full.map(({ choice: { releaseId } }) => !evidence[releaseId] && <EvidenceRequest key={releaseId} releaseId={releaseId}
       loadDetails={loadDetails ?? loadLocally} onResult={record} />)}
-    <PressingPreview reference={reference && preview[0]} target={reference ? preview[1] : preview[0]} searchedNumber={searchedNumber} cue={cue}
-      cueAction={reference && <button type="button" className="rh-lookup-link rh-pressing-runout-action" disabled={disabled}
+    <div className="rh-pressing-check">
+      <p className="min-w-0 text-sm font-semibold">{cue}</p>
+      {reference && <button type="button" className="rh-lookup-link rh-pressing-runout-action" disabled={disabled}
         aria-expanded={runoutsOpen} aria-controls={runoutId} aria-description={runoutClue}
-        onClick={() => setRunoutsOpen(open => !open)}>{runoutsOpen ? 'Hide pair runouts' : 'Check pair runouts'}</button>} />
-    {reference && <div id={runoutId} hidden={!runoutsOpen} className="rh-pressing-pair rh-pressing-pair-runouts" role="group" aria-label="Runout marks for this pair">
-      {runoutsOpen && runouts(false)}
-    </div>}
-    {children}
+        onClick={() => setRunoutPreference(!runoutsOpen)}>{runoutsOpen ? 'Hide pair runouts' : 'Check pair runouts'}</button>}
+    </div>
+    <PressingPreview reference={reference && preview[0]} target={reference ? preview[1] : preview[0]} searchedNumber={searchedNumber}
+      physicalOnly={!!reference} runoutRow={<tr id={runoutId} hidden={!runoutsOpen}
+        aria-label={reference ? 'Runout marks for this pair' : 'Runout marks on this listing'}>
+        <th scope="row">Runout marks</th>
+        {runoutsOpen && full.map(({ choice }) => <td key={choice.releaseId}>
+          <CandidateRunout inTable choice={choice} result={evidence[choice.releaseId]} onRetry={retry} disabled={disabled} />
+        </td>)}
+      </tr>} />
+    {runoutsOpen && cue !== runoutClue && <p className="text-xs text-gray-600">{runoutClue}</p>}
+    {reference && checkReleaseDetails && !checkingOverview && !difference &&
+      <p className="text-xs text-gray-600">{diffSummary} {uncertainAction}</p>}
     {reference && onLocate && <div className="rh-pressing-pair" aria-label="Find the compared listings" role="group">
       {columns.map(({ choice: { releaseId } }) => {
         const location = locateContext?.(releaseId);
@@ -565,15 +572,18 @@ export function PressingPairEvidence({ reference, target, searchedNumber, loadDe
     </div>}
     {reference && <p role="status" className="sr-only">{checkingOverview ? 'Checking Discogs for listing differences.'
       : (announceChanges || checkReleaseDetails) && `Comparing Discogs releases ${reference.choice.releaseId} and ${target.choice.releaseId}. ${diffSummary}`}</p>}
-    {reference && !difference && uncertainAction && <p className="text-xs text-gray-600">{uncertainAction}</p>}
     <details className="rh-pressing-secondary" onToggle={event => setDetailsOpen(event.currentTarget.open)}>
-      <summary>{runoutsOpen ? 'More listing evidence' : 'More evidence and runout marks'}</summary>
+      <summary>Discogs listing details</summary>
       {detailsOpen && <div className="grid min-w-0 gap-2 pb-2">
         <PressingPreview reference={reference && full[0]} target={reference ? full[1] : full[0]} searchedNumber={searchedNumber} showAll includeListedFormat />
-        <div className={reference ? 'rh-pressing-pair' : undefined} role="group" aria-label="Sources and release details">{runouts(true)}</div>
-        {(!reference || difference) && uncertainAction && <p className="text-xs text-gray-600">{uncertainAction}</p>}
+        <p className="text-xs text-gray-600">Edition labels describe the Discogs listing. The release market is where it was sold.</p>
+        <div className={reference ? 'rh-pressing-pair' : undefined} role="group" aria-label="Discogs sources">{listSources}</div>
       </div>}
     </details>
+    {children && <details className="rh-pressing-secondary">
+      <summary>More ways to compare</summary>
+      {children}
+    </details>}
   </>;
 }
 
@@ -667,7 +677,7 @@ export function PressingCandidates({
   const visible = available.slice(start, start + pageSize);
   const pinned = pinnedIds.flatMap(id => withDetails.filter(choice => choice.releaseId === id));
   const [firstPin, secondPin] = pinned;
-  const pinnedCue = firstPin && secondPin && strongestDifference(firstPin, secondPin, searchedNumber, true);
+  const pinnedCue = firstPin && secondPin && strongestDifference(firstPin, secondPin, searchedNumber);
   const selection = withDetails.find(choice => choice.releaseId === selectedId);
   const selectedOutsideMedia = selection && !matchesPressingMedium(selection, medium);
   const selectedOffPage = selection && !selectedOutsideMedia && !visible.includes(selection) && !pinned.includes(selection);
@@ -807,6 +817,7 @@ export function PressingCandidates({
   const listingColumn = (choice: PressingCandidate, label: string): PreviewColumn => ({
     choice: choice.releaseId === selectedId || (unique.length === 1 && unique[0].releaseId === choice.releaseId)
       ? withPressingEvidence(choice, selectedEvidence, 'release') : choice,
+    listing: unique.find(candidate => candidate.releaseId === choice.releaseId),
     label,
     state: evidenceState(choice),
   });
@@ -847,7 +858,7 @@ export function PressingCandidates({
         loadDetails={loadDetails ?? loadLocally} onResult={recordEvidence} />)}
       <div className="grid gap-1">
         <div className="rh-pressing-chooser-heading">
-          <p id={headingId} className="text-sm font-semibold">Choose a pressing</p>
+          <p id={headingId} className={`text-sm font-semibold${offerMediaFilter ? '' : ' sr-only sm:not-sr-only'}`}>Choose a pressing</p>
           {offerMediaFilter && <div className="rh-pressing-tools text-sm text-gray-600">
             <label htmlFor={mediumId}>Media</label>
             <select id={mediumId} value={medium} aria-controls={candidatesId}
@@ -859,15 +870,46 @@ export function PressingCandidates({
           </div>}
         </div>
         {(shared || morePressingsUrl) && <p className="text-xs text-gray-600">
-          {shared && <span id={sharedNumberId} className="block">{shared.number} is shared by {shared.count} pressings in these results.</span>}
+          {shared && <span id={sharedNumberId} className="block">{shared.count} listings share {shared.number}.</span>}
           {morePressingsUrl && <span id={incompleteListId} className="block">
             {unique.length === 1 ? 'One listing shown from a partial Discogs result.' : 'Discogs returned a partial list for this album.'}
           </span>}
         </p>}
-        {cue?.difference && <p className="rh-pressing-choice-clue text-xs text-gray-600">
-          <strong className="font-semibold text-gray-900">{cue.difference}</strong>{' '}{cue.guidance}
-          {cue.describeMarket && ' Market means where sold. Where made can differ.'}
+        {!showComparison && !showRunouts && <p className="rh-pressing-choice-clue text-sm">
+          {cue?.guidance ?? 'Check the catalog number and label on your copy.'}
+          {cue?.difference && <> <strong className="font-semibold">{cue.difference}</strong></>}
         </p>}
+      </div>
+      <div className="rh-pressing-step">
+        <button type="button" ref={compareToggle} className="rh-lookup-link rh-pressing-compare rh-pressing-step__action"
+          aria-expanded={showComparison} aria-controls={comparisonId} onClick={toggleComparison}>
+          {canCompare ? 'Compare listings' : 'Inspect listing evidence'}
+        </button>
+        {firstPin && <button type="button" className="rh-lookup-link rh-pressing-compare" aria-controls={showComparison ? shortlistId : undefined}
+          aria-label={secondPin ? 'Compare 2 pinned pressings' : 'Go to 1 pinned pressing'}
+          onClick={() => jumpToShortlist()}>{secondPin ? 'Compare 2 pins' : '1 pinned'}</button>}
+      </div>
+      <div id={comparisonId} role="region" aria-labelledby={showComparison ? comparisonHeadingId : undefined} hidden={!showComparison}>
+        {showComparison && <div className="rh-pressing-evidence-tools grid gap-2">
+          <div className="rh-pressing-chooser-heading">
+            <h3 id={comparisonHeadingId} ref={comparisonHeading} tabIndex={-1} className="text-sm font-semibold">Listing evidence</h3>
+            <button type="button" className="rh-lookup-link" aria-controls={candidatesId}
+              onClick={() => returnToChoices()}>{visible.length === 1 ? 'Back to pressing' : 'Back to pressings'}</button>
+          </div>
+          {referenceColumn && targetColumn ? (
+            <PressingPairEvidence reference={referenceColumn} target={targetColumn} searchedNumber={searchedNumber}
+              loadDetails={loadDetails ?? loadLocally} onReadEvidence={onReadEvidence} onLocate={locateComparedChoice}
+              canLocate={releaseId => !!choiceLocation(releaseId)} locateContext={locateContext}
+              unavailableLocation={releaseId => `Release ${releaseId} is the saved listing.`}
+              disabled={disabled} uncertainAction={uncertainAction} announceChanges={isExplicitPair}>
+              {canChoosePair && <PressingPairSelects choices={comparisonChoices} searchedNumber={searchedNumber} savedReleaseId={savedReleaseId}
+                firstId={leftListing.releaseId} secondId={rightListing.releaseId}
+                onChangeFirst={firstId => setChosenPair({ firstId, secondId: rightListing.releaseId, explicit: true })}
+                onChangeSecond={secondId => setChosenPair({ firstId: leftListing.releaseId, secondId, explicit: true })} />}
+            </PressingPairEvidence>
+          ) : targetColumn && <PressingPairEvidence target={targetColumn} searchedNumber={searchedNumber}
+            loadDetails={loadDetails ?? loadLocally} onReadEvidence={onReadEvidence} disabled={disabled} uncertainAction={uncertainAction} />}
+        </div>}
       </div>
       {selectedOutsideMedia && <button type="button" className="rh-lookup-link -ml-2 text-left" onClick={showSelection}>Show selected pressing in All media</button>}
       {showRunouts && <div>
@@ -931,49 +973,17 @@ export function PressingCandidates({
           {page < lastPage && <button type="button" className="rh-lookup-link" onClick={() => goToPage(page + 1)}>More pressings</button>}
         </div>
       )}
-      <div className="rh-pressing-evidence-actions" role="group" aria-label="Optional pressing evidence">
-        <div className="rh-pressing-evidence-actions__row">
-          <button type="button" ref={compareToggle} className="rh-lookup-link rh-pressing-compare"
-            aria-expanded={showComparison} aria-controls={comparisonId}
-            onClick={toggleComparison}>{canCompare ? 'Compare listings' : 'Inspect listing evidence'}</button>
-          <button type="button" className="rh-lookup-link rh-pressing-compare"
-            aria-expanded={showRunouts} aria-controls={candidatesId} aria-describedby={runoutHelpId} onClick={toggleRunouts}>
-            {showRunouts ? 'Hide runout marks' : 'Check runout marks'}
-          </button>
-        </div>
+      {(visible.length > 1 || showRunouts) && <details className="rh-pressing-secondary">
+        <summary>Runouts on this page</summary>
         <p id={runoutHelpId} className="text-xs text-gray-600">{runoutClue}</p>
-        {(firstPin || morePressingsUrl) && <div className="flex flex-wrap items-center gap-x-2">
-          {firstPin && <button type="button" className="rh-lookup-link rh-pressing-compare" aria-controls={showComparison ? shortlistId : undefined}
-            aria-label={secondPin ? 'Compare 2 pinned pressings' : 'Go to 1 pinned pressing'}
-            onClick={() => jumpToShortlist()}>{secondPin ? 'Compare 2 pins' : '1 pinned'}</button>}
-          {morePressingsUrl && <a href={morePressingsUrl} className="rh-comparison-source" target="_blank" rel="noreferrer">
-            Find more on Discogs<span className="sr-only"> (opens in a new tab)</span>
-          </a>}
-        </div>}
-      </div>
-      <div id={comparisonId} role="region" aria-labelledby={showComparison ? comparisonHeadingId : undefined} hidden={!showComparison}>
-        {showComparison && <div className="rh-pressing-evidence-tools grid gap-2">
-          <div className="rh-pressing-chooser-heading">
-            <h3 id={comparisonHeadingId} ref={comparisonHeading} tabIndex={-1} className="text-sm font-semibold">Listing evidence</h3>
-            <button type="button" className="rh-lookup-link" aria-controls={candidatesId}
-              onClick={() => returnToChoices()}>{visible.length === 1 ? 'Back to pressing' : 'Back to pressings'}</button>
-          </div>
-          {referenceColumn && targetColumn ? (
-            <PressingPairEvidence reference={referenceColumn} target={targetColumn} searchedNumber={searchedNumber}
-              loadDetails={loadDetails ?? loadLocally} onLocate={locateComparedChoice}
-              canLocate={releaseId => !!choiceLocation(releaseId)} locateContext={locateContext}
-              unavailableLocation={releaseId => `Release ${releaseId} is the saved listing.`}
-              disabled={disabled} uncertainAction={uncertainAction} announceChanges={isExplicitPair}>
-              {canChoosePair && <PressingPairSelects choices={comparisonChoices} searchedNumber={searchedNumber} savedReleaseId={savedReleaseId}
-                firstId={leftListing.releaseId} secondId={rightListing.releaseId}
-                onChangeFirst={firstId => setChosenPair({ firstId, secondId: rightListing.releaseId, explicit: true })}
-                onChangeSecond={secondId => setChosenPair({ firstId: leftListing.releaseId, secondId, explicit: true })} />}
-              <RecordEvidenceHelp />
-            </PressingPairEvidence>
-          ) : targetColumn && <PressingPairEvidence target={targetColumn} searchedNumber={searchedNumber}
-            loadDetails={loadDetails ?? loadLocally} disabled={disabled} uncertainAction={uncertainAction} />}
-        </div>}
-      </div>
+        <button type="button" className="rh-lookup-link rh-pressing-compare"
+          aria-expanded={showRunouts} aria-controls={candidatesId} aria-describedby={runoutHelpId} onClick={toggleRunouts}>
+          {showRunouts ? 'Hide runout marks' : 'Check runout marks'}
+        </button>
+      </details>}
+      {morePressingsUrl && <a href={morePressingsUrl} className="rh-comparison-source" target="_blank" rel="noreferrer">
+        Find more on Discogs<span className="sr-only"> (opens in a new tab)</span>
+      </a>}
       {showComparison && canCompare && savedComparison}
       {showComparison && firstPin && (
         <section id={shortlistId} aria-labelledby={`${shortlistId}-title`} className="rh-pressing-evidence-tools grid min-w-0 gap-2">
@@ -985,8 +995,7 @@ export function PressingCandidates({
           </div>
           {secondPin && <>
             <p className="text-xs text-gray-600">
-              {pinnedCue ? pinnedCue.cue : 'No confirmed listing differences. Check the etched or stamped marks just inside the last track.'}
-              {pinnedCue && pinnedCue.label === pressingFieldLabels.country && ' Release market means where sold.'}
+              {pinnedCue?.cue ?? runoutClue}
             </p>
             <PressingPreview showAll searchedNumber={searchedNumber}
               reference={{ choice: firstPin, label: 'First pin', state: evidenceState(firstPin) }}
