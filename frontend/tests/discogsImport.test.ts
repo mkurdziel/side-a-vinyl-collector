@@ -2,15 +2,16 @@ import { createElement } from 'react';
 import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { importDiscogsCollection, addAlbum, getAlbums, getPressingDetails } = vi.hoisted(() => ({
+const { importDiscogsCollection, addAlbum, getAlbums, getPressingDetails, undoAlbumAddition } = vi.hoisted(() => ({
   importDiscogsCollection: vi.fn(),
   addAlbum: vi.fn(),
   getAlbums: vi.fn(),
   getPressingDetails: vi.fn(),
+  undoAlbumAddition: vi.fn(),
 }));
 vi.mock('../src/services/api', async importOriginal => ({
   ...await importOriginal<typeof import('../src/services/api')>(),
-  default: { importDiscogsCollection, addAlbum, getAlbums, getPressingDetails },
+  default: { importDiscogsCollection, addAlbum, getAlbums, getPressingDetails, undoAlbumAddition },
 }));
 
 import { DiscogsImporter } from '../src/components/DiscogsImporter';
@@ -77,6 +78,40 @@ afterEach(async () => {
 });
 
 describe('Discogs import', () => {
+  it('recovers a committed batch after reload and retries only its unresolved Undo receipts', async () => {
+    importDiscogsCollection.mockResolvedValueOnce({ albums: [...albums, { ...albums[0], discogsId: 4, album: 'Already saved' }], page: 1, totalPages: 1 });
+    const expiresAt = new Date(Date.now() + 600_000).toISOString();
+    for (const [id, letter] of [[91, 'a'], [92, 'b'], [93, 'c']] as const) {
+      addAlbum.mockResolvedValueOnce({ album: { id }, undoToken: letter.repeat(43), expiresAt });
+    }
+    addAlbum.mockRejectedValueOnce(new ApiError('Already saved', 409));
+    undoAlbumAddition.mockResolvedValueOnce({ album: { id: 91 } })
+      .mockRejectedValueOnce(new ApiError('Pressing edited', 409))
+      .mockRejectedValueOnce(new ApiError('Connection failed', 503))
+      .mockRejectedValueOnce(new ApiError('Already off the shelf', 404));
+    await loadCollection();
+    await act(async () => findButton('Select all eligible loaded titles (4 to add)').props.onClick());
+    await openImportReview();
+    await act(async () => findButton('Import 4 titles to Collection').props.onClick());
+    expect(addAlbum.mock.calls.every(([payload]) => payload.allowUndo === true)).toBe(true);
+    expect(content()).toContain('3 from Collection.');
+    await act(async () => renderer.unmount());
+    await act(async () => { renderer = create(createElement(DiscogsImporter, { ...importerProps, open: false })); });
+    expect(content()).toContain('Undo available');
+    expect(findButton('Reopen Discogs import')).toBeDefined();
+    await act(async () => renderer.update(createElement(DiscogsImporter, importerProps)));
+    await act(async () => findButton('Undo 3 imported titles').props.onClick({ currentTarget: {} }));
+    expect(undoAlbumAddition.mock.calls.map(([id, token]) => [id, token])).toEqual([[91, 'a'.repeat(43)], [92, 'b'.repeat(43)], [93, 'c'.repeat(43)]]);
+    expect(content()).toContain('1 undone · 1 kept on your shelves');
+    expect(content()).toContain('Couldn’t verify Undo for 1 title. Try again.');
+    await act(async () => findButton('Retry Undo for 1 title').props.onClick({ currentTarget: {} }));
+    expect(undoAlbumAddition.mock.calls.map(([id]) => id)).toEqual([91, 92, 93, 93]);
+    expect(content()).toContain('1 undone · 1 already off your shelves · 1 kept on your shelves');
+    const outcomes = JSON.parse(sessionStorage.getItem('side-a:discogs-import:v1')!);
+    expect(outcomes.map((entry: { undoResult?: string }) => entry.undoResult)).toEqual(['undone', 'protected', 'off-shelf', undefined]);
+    expect(outcomes.every((entry: { addition?: object }) => entry.addition === undefined)).toBe(true);
+  });
+
   it('retains per-record outcomes when reopened and retries only failures to their original shelf', async () => {
     addAlbum.mockResolvedValueOnce({})
       .mockRejectedValueOnce(new ApiError('Album already in collection/wishlist', 409))

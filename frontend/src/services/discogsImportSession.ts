@@ -3,12 +3,18 @@ import api, { type Album, type DiscogsAlbum } from './api';
 type Shelf = Album['status'];
 type ImportAlbum = Pick<DiscogsAlbum, 'discogsId' | 'artist' | 'album' | 'year' | 'coverImageUrl' | 'pressing'>;
 type ImportStatus = 'pending' | 'sending' | 'imported' | 'found' | 'skipped' | 'failed';
+type ImportUndoResult = 'undone' | 'off-shelf' | 'protected';
+
+export type ImportAdditionReceipt = { albumId: number; undoToken: string; expiresAt: string };
 
 export type ImportEntry = {
   album: ImportAlbum;
   destination: Shelf;
   status: ImportStatus;
   savedShelf?: Shelf;
+  batchId?: string;
+  addition?: ImportAdditionReceipt;
+  undoResult?: ImportUndoResult;
 };
 
 export type ImportReviewChoice = Pick<DiscogsAlbum, 'discogsId' | 'artist' | 'album'> & {
@@ -135,12 +141,29 @@ function isImportEntry(value: unknown): value is ImportEntry {
     !!status && statuses.has(status) && isShelf(destination) && (savedShelf === undefined || isShelf(savedShelf));
 }
 
+function readImportAddition(value: unknown): ImportAdditionReceipt | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const { albumId, undoToken, expiresAt } = value as Partial<ImportAdditionReceipt>;
+  return typeof albumId === 'number' && Number.isSafeInteger(albumId) && albumId > 0 &&
+    typeof undoToken === 'string' && /^[A-Za-z0-9_-]{43}$/.test(undoToken) &&
+    typeof expiresAt === 'string' && Number.isFinite(Date.parse(expiresAt)) ? { albumId, undoToken, expiresAt } : undefined;
+}
+
+function readEntryRecovery(entry: ImportEntry): ImportEntry {
+  const batchId = typeof entry.batchId === 'string' && /^[a-f0-9-]{36}$/i.test(entry.batchId) ? entry.batchId : undefined;
+  const addition = batchId && entry.status === 'imported' ? readImportAddition(entry.addition) : undefined;
+  const result = entry.undoResult;
+  const undoResult = batchId && entry.status === 'imported' && (result === 'undone' || result === 'off-shelf' || result === 'protected')
+    ? result : undefined;
+  return { ...entry, batchId, addition: undoResult ? undefined : addition, undoResult };
+}
+
 export function readDiscogsImport(): ImportEntry[] {
   try {
     const raw = globalThis.sessionStorage.getItem(sessionKey);
     const entries: unknown = raw ? JSON.parse(raw) : [];
     return Array.isArray(entries)
-      ? [...new Map(entries.filter(isImportEntry).map(entry => [entry.album.discogsId, entry])).values()]
+      ? [...new Map(entries.filter(isImportEntry).map(entry => [entry.album.discogsId, readEntryRecovery(entry)])).values()]
       : [];
   } catch {
     return [];

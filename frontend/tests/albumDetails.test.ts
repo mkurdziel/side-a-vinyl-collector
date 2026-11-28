@@ -267,7 +267,9 @@ describe('pressing comparison evidence', () => {
     const onClose = vi.fn();
     const outcomeFocus = vi.fn();
     const triggerFocus = vi.fn();
-    getPressingDetails.mockImplementation(async id => ({ pressing: id === 430 ? { format: 'Vinyl · LP' } : null }));
+    getPressingDetails.mockImplementation(async id => ({ pressing: id === 430 || id === 420 ? {
+      format: 'Vinyl · LP', matrixRunouts: [{ value: 'SHARED-A' }, { value: id === 420 ? 'OLD-420' : 'NEW-430' }],
+    } : null }));
     await act(async () => {
       renderer = create(createComparison([saved], { lookupChoices: [alternate, { ...alternate, releaseId: 450 }, { ...alternate, releaseId: 460 }],
         onSavePressing, onUndoPressing, onClose }), {
@@ -288,6 +290,11 @@ describe('pressing comparison evidence', () => {
     expect(reviewEvidence.parent).toBe(actions.parent);
     await act(async () => button('Compare listings').props.onClick());
     expect(evidenceTable()).toBeDefined();
+    const pairSetting = (label: string) => renderer!.root.findByProps({
+      id: renderer!.root.findAllByType('label').find(node => textOf(node) === label)!.props.htmlFor,
+    });
+    await act(async () => pairSetting('First listing').props.onChange({ target: { value: '450' } }));
+    await act(async () => pairSetting('Second listing').props.onChange({ target: { value: '460' } }));
     const selectionSummary = actions.findByType(PressingSelectionSummary);
     expect(selectionSummary.props).toMatchObject({ identityOnly: true, choice: { releaseId: 430 } });
     expect(textOf(selectionSummary)).toContain('Selected pressing');
@@ -296,10 +303,10 @@ describe('pressing comparison evidence', () => {
     await act(async () => button('Use this pressing').props.onClick());
     const confirmation = actions.findByProps({ role: 'group' });
     expect(textOf(confirmation)).toContain('Replace the pressing for Dummy in Collection?');
-    expect(textOf(confirmation)).toContain('This replaces Discogs release 420 with the selected release.');
-    expect(confirmation.findByType(PressingSelectionSummary).props).toMatchObject({
-      compact: true, choice: { releaseId: 430, pressing: { catalogNumber: 'ALT-30', format: 'Vinyl · LP' }, year: 2017 },
-    });
+    const comparison = confirmation.findByType('dl');
+    expect(textOf(comparison)).toContain('Current saved pressingDiscogs 420Runout · OLD-420');
+    expect(textOf(comparison)).toContain('Proposed pressingDiscogs 430Runout · NEW-430');
+    expect(button('Confirm pressing').props['aria-describedby']).toBe(comparison.props.id);
     expect(onSavePressing).not.toHaveBeenCalled();
     await act(async () => button('Cancel').props.onClick());
     expect(triggerFocus).toHaveBeenCalledOnce();
@@ -323,7 +330,7 @@ describe('pressing comparison evidence', () => {
     await act(async () => button('Retry saving pressing').props.onClick());
     expect(onSavePressing).toHaveBeenCalledTimes(2);
     expect(evidenceTable()).toBeUndefined();
-    expect(textOf(renderer!.root.findByType('thead'))).toContain('Listing B 430Saved pressing selected');
+    expect(textOf(renderer!.root.findByType('thead'))).toContain('Listing B 460');
     expect(textOf(renderer!.root)).toContain('Pressing updated. Saved in Collection · Discogs release 430');
     expect(renderer!.root.findByType('time').props.dateTime).toBe(expiresAt);
     expect(textOf(renderer!.root.findByType('time').parent!)).toContain('here or in Recent library changes.');
@@ -402,7 +409,9 @@ describe('pressing comparison evidence', () => {
     expect(button('Retry saving pressing')).toBeUndefined();
     await act(async () => button('Use this pressing').props.onClick());
     const actions = renderer!.root.findByProps({ 'aria-label': 'Pressing actions' });
-    expect(textOf(actions.findByProps({ role: 'group' }))).toContain('This replaces Discogs release 440 with the selected release.');
+    const pair = textOf(actions.findByProps({ role: 'group' }).findByType('dl'));
+    expect(pair).toContain('Current saved pressingDiscogs 440No runouts listed');
+    expect(pair).toContain('Proposed pressingDiscogs 410No runouts listed');
     expect(onSavePressing).toHaveBeenCalledTimes(1);
   });
 

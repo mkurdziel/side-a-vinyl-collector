@@ -12,6 +12,7 @@ import './DiscogsImporter.css';
 
 type Shelf = 'collection' | 'wishlist';
 type ImportProgress = { albumId: number; destination: Shelf; current: number; total: number };
+type ImportUndoProgress = { batchId: string; current: number; total: number };
 type ListStatus = 'idle' | 'loading' | 'ready' | 'canceled' | 'error' | 'connection-error';
 type Recovery = 'idle' | 'checking' | 'ready' | 'error';
 type CollectionPages = Map<number, DiscogsAlbum[]>;
@@ -23,6 +24,8 @@ const secondaryAction = 'min-h-11 rounded-lg border border-gray-300 bg-gray-100 
 const titleKey = ({ artist, album }: Pick<DiscogsAlbum, 'artist' | 'album'>) => importTitleKey(artist, album);
 const requestTimeout = 30_000;
 const counted = (count: number, unit: string) => `${count} ${unit}${count === 1 ? '' : 's'}`;
+const removedFromImport = (entry: ImportEntry) => entry.undoResult === 'undone' || entry.undoResult === 'off-shelf';
+const importUndoDeadline = (entry: ImportEntry) => entry.addition ? Date.parse(entry.addition.expiresAt) : 0;
 
 function combinePages(pages: CollectionPages) {
   return [...new Map([...pages.values()].flat().map(album => [album.discogsId, album])).values()];
@@ -91,7 +94,7 @@ function ImportRowOutcome({ entry, retry, disabled }: { entry: ImportEntry; retr
   const shelf = shelfNames[entry.destination];
   switch (entry.status) {
     case 'imported':
-      return <p className="text-sm font-medium text-green-600">Imported to {shelf}</p>;
+      return <p className="text-sm font-medium text-green-600">Imported to {shelf}{entry.undoResult === 'protected' && ' · Kept on your shelf'}</p>;
     case 'found':
       return <p className="text-sm font-medium text-green-600">Found in {shelf} after checking your shelves</p>;
     case 'skipped':
@@ -107,6 +110,54 @@ function ImportRowOutcome({ entry, retry, disabled }: { entry: ImportEntry; retr
     case 'pending':
       return <p className="text-sm text-gray-600">Queued for {shelf}</p>;
   }
+}
+
+function ImportRecovery({ batchId, batch, receiptClock, busy, running, retryCount, onUndo }: {
+  batchId: string;
+  batch: ImportEntry[];
+  receiptClock: number;
+  busy: boolean;
+  running: boolean;
+  retryCount: number;
+  onUndo: (batchId: string, opener: HTMLButtonElement) => void;
+}) {
+  const eligible = batch.filter(entry => importUndoDeadline(entry) > receiptClock);
+  const scope = shelves.flatMap(shelf => {
+    const count = eligible.filter(entry => entry.destination === shelf).length;
+    return count ? [`${count} from ${shelfNames[shelf]}`] : [];
+  }).join(' · ');
+  const undone = batch.filter(entry => entry.undoResult === 'undone').length;
+  const offShelf = batch.filter(entry => entry.undoResult === 'off-shelf').length;
+  const kept = batch.filter(entry => entry.undoResult === 'protected').length;
+  const expired = batch.filter(entry => entry.addition && importUndoDeadline(entry) <= receiptClock).length;
+  const unavailable = batch.length - eligible.length - undone - offShelf - kept - expired;
+  const outcome = [undone ? `${undone} undone` : '', offShelf ? `${offShelf} already off your shelves` : '',
+    kept ? `${kept} kept on your shelves` : '', expired ? `Undo expired for ${counted(expired, 'title')}` : '',
+    unavailable ? `Undo unavailable for ${counted(unavailable, 'title')}` : ''].filter(Boolean).join(' · ');
+  return <section className="min-w-0 space-y-1.5 border-b border-gray-200 pb-3" aria-labelledby={`discogs-import-undo-${batchId}`}>
+    <h3 id={`discogs-import-undo-${batchId}`} tabIndex={-1} className="text-sm font-semibold">Import recovery</h3>
+    {eligible.length > 0 && <p className="text-sm text-gray-600">{scope}. Undo is available for ten minutes after each add. Entries with later edits stay on their shelves.</p>}
+    {outcome && <p role="status" className="text-sm">{outcome}</p>}
+    {retryCount > 0 && <p role="alert" className="text-sm text-red-600">Couldn’t verify Undo for {counted(retryCount, 'title')}. {eligible.length > 0 && 'Try again.'}</p>}
+    <div className="flex flex-wrap items-start gap-x-3">
+      {eligible.length > 0 && <button type="button" className={`${secondaryAction} aria-disabled:opacity-60`}
+        aria-disabled={busy} aria-busy={running}
+        onClick={event => onUndo(batchId, event.currentTarget)}>
+        {retryCount ? `Retry Undo for ${counted(eligible.length, 'title')}` : `Undo ${counted(eligible.length, 'imported title')}`}
+      </button>}
+      <details className="rh-pressing-secondary min-w-0 max-w-full">
+        <summary>Check titles</summary>
+        <ul className="divide-y divide-gray-200 text-sm [overflow-wrap:anywhere]">
+          {batch.map(entry => <li key={entry.album.discogsId} className="py-1.5">
+            <strong>{entry.album.album}</strong> by {entry.album.artist} · {shelfNames[entry.destination]}
+            <span className="block text-xs text-gray-600">{entry.undoResult === 'undone' ? 'Import undone'
+              : entry.undoResult === 'off-shelf' ? 'Already off your shelves' : entry.undoResult === 'protected' ? 'Kept on your shelf'
+                : importUndoDeadline(entry) > receiptClock ? 'In this Undo' : entry.addition ? 'Undo window ended' : 'Undo unavailable'}</span>
+          </li>)}
+        </ul>
+      </details>
+    </div>
+  </section>;
 }
 
 interface DiscogsImporterProps {
@@ -130,6 +181,10 @@ export const DiscogsImporter = ({ open, onOpen, onClose, onSuccess, onImportingC
   const [initialRecovery] = useState(() => entries.some(needsImportCheck));
   const [recovery, setRecovery] = useState<Recovery>(initialRecovery ? 'checking' : 'idle');
   const [progress, setProgress] = useState<ImportProgress | null>(null);
+  const [undoProgress, setUndoProgress] = useState<ImportUndoProgress>();
+  const [undoIssue, setUndoIssue] = useState<{ batchId: string; count: number }>();
+  const [receiptClock, setReceiptClock] = useState(Date.now);
+  const recoveryFocus = useRef<{ batchId: string; opener: HTMLButtonElement }>(null);
   const [stopping, setStopping] = useState(false);
   const [stopped, setStopped] = useState(false);
   const [draft, setDraft] = useState(readImportReview);
@@ -149,6 +204,8 @@ export const DiscogsImporter = ({ open, onOpen, onClose, onSuccess, onImportingC
   const continuationBar = useRef<HTMLElement>(null);
   const signoffBar = useRef<HTMLElement>(null);
   const reviewHeading = useRef<HTMLParagraphElement>(null);
+  const importOutcome = useRef<HTMLParagraphElement>(null);
+  const focusImportOutcome = useRef(false);
   const noticesHeading = useRef<HTMLParagraphElement>(null);
   const coverageHeading = useRef<HTMLParagraphElement>(null);
   const selectionHeading = useRef<HTMLHeadingElement>(null);
@@ -168,13 +225,33 @@ export const DiscogsImporter = ({ open, onOpen, onClose, onSuccess, onImportingC
   const discardButton = useRef<HTMLButtonElement>(null);
   const keepReviewButton = useRef<HTMLButtonElement>(null);
   const focusDiscard = useRef(false);
-  const [showBackgroundStatus, setShowBackgroundStatus] = useState(initialRecovery);
+  const [showBackgroundStatus, setShowBackgroundStatus] = useState(() => initialRecovery || entries.some(entry => importUndoDeadline(entry) > receiptClock));
   const [storageFailed, setStorageFailed] = useState(false);
   const operationInProgress = useRef(false);
   const pageRead = useRef<AbortController | null>(null);
   const stopRequested = useRef(false);
-  const busy = fetchStatus === 'loading' || progress !== null || recovery === 'checking' || restoring || confirmingDiscard;
+  const busy = fetchStatus === 'loading' || progress !== null || !!undoProgress || recovery === 'checking' || restoring || confirmingDiscard;
   const hasCatalog = !!pagination;
+  const nextUndoDeadline = entries.reduce((next, entry) => {
+    const deadline = importUndoDeadline(entry);
+    return deadline > receiptClock ? Math.min(deadline, next) : next;
+  }, Infinity);
+
+  useEffect(() => {
+    if (!Number.isFinite(nextUndoDeadline)) return;
+    const timer = setTimeout(() => setReceiptClock(Date.now()), Math.max(1, nextUndoDeadline - Date.now()));
+    return () => clearTimeout(timer);
+  }, [nextUndoDeadline]);
+
+  useLayoutEffect(() => {
+    if (undoProgress || !recoveryFocus.current) return;
+    const { batchId, opener } = recoveryFocus.current;
+    recoveryFocus.current = null;
+    const owner = opener.ownerDocument;
+    if (open && owner && (owner.activeElement === opener || owner.activeElement === owner.body)) {
+      panel.current?.querySelector<HTMLElement>(`#discogs-import-undo-${batchId}`)?.focus({ preventScroll: true });
+    }
+  }, [open, undoProgress]);
 
   useLayoutEffect(() => {
     const scrollPanel = panel.current;
@@ -226,6 +303,12 @@ export const DiscogsImporter = ({ open, onOpen, onClose, onSuccess, onImportingC
       }
     }
   }, [open, reviewingSelection]);
+
+  useLayoutEffect(() => {
+    if (!open || reviewingSelection || !focusImportOutcome.current || !importOutcome.current) return;
+    focusImportOutcome.current = false;
+    focusInReview(panel.current, header.current, importOutcome.current, importOutcome.current, continuationBar.current);
+  }, [open, progress, reviewingSelection]);
 
   useLayoutEffect(() => {
     if (!reviewingSelection || !selectionFocus.current) return;
@@ -438,8 +521,10 @@ export const DiscogsImporter = ({ open, onOpen, onClose, onSuccess, onImportingC
       }
 
       // Record the exact pressing and destination before the first request for this batch.
-      const queue = jobs.map((entry): ImportEntry => ({ ...entry, status: 'pending' }));
-      const stored = remember([...journal.current.filter(entry => !ids.has(entry.album.discogsId) || !needsImportCheck(entry)), ...queue]);
+      const batchId = crypto.randomUUID();
+      const queue = jobs.map((entry): ImportEntry => ({ ...entry, batchId: entry.batchId ?? batchId, status: 'pending' }));
+      const queuedIds = new Set(queue.map(entry => entry.album.discogsId));
+      const stored = remember([...journal.current.filter(entry => !queuedIds.has(entry.album.discogsId)), ...queue]);
       if (!verify) {
         setPreviousDestination(destination);
         const current = reviewDraft.current;
@@ -458,16 +543,19 @@ export const DiscogsImporter = ({ open, onOpen, onClose, onSuccess, onImportingC
         setProgress({ albumId: album.discogsId, destination, current: index + 1, total: queue.length });
         rememberEntry(sending);
         try {
-          await api.addAlbum({
+          const saved = await api.addAlbum({
             artist: album.artist,
             album: album.album,
             year: album.year,
             coverImageUrl: album.coverImageUrl,
             discogsId: album.discogsId,
             applyCatalogReference: true,
+            allowUndo: true,
             status: destination,
           }, AbortSignal.timeout(requestTimeout));
-          rememberEntry({ ...entry, status: 'imported' });
+          const addition = saved?.album?.id && saved.undoToken && saved.expiresAt
+            ? { albumId: saved.album.id, undoToken: saved.undoToken, expiresAt: saved.expiresAt } : undefined;
+          rememberEntry({ ...entry, status: 'imported', addition });
           refreshLibrary = true;
         } catch (error) {
           if (error instanceof ApiError && error.status < 500) {
@@ -491,13 +579,61 @@ export const DiscogsImporter = ({ open, onOpen, onClose, onSuccess, onImportingC
       operationInProgress.current = false;
       setProgress(null);
       setStopping(false);
+      setReceiptClock(Date.now());
       onImportingChange(false);
       if (refreshLibrary) onSuccess();
     }
   };
 
-  const outcomes = new Map(entries.map(entry => [entry.album.discogsId, entry]));
-  const processedTitles = new Set(entries.map(entry => titleKey(entry.album)));
+  const undoImport = async (batchId: string, opener: HTMLButtonElement) => {
+    if (operationInProgress.current || busy) return;
+    const startedAt = Date.now();
+    const jobs = journal.current.filter(entry => entry.batchId === batchId && entry.status === 'imported' &&
+      !entry.undoResult && importUndoDeadline(entry) > startedAt);
+    if (!jobs.length) { setReceiptClock(startedAt); return; }
+    operationInProgress.current = true;
+    onImportingChange(true);
+    setUndoIssue(undefined);
+    recoveryFocus.current = { batchId, opener };
+    let retry = 0;
+    let refreshLibrary = false;
+    try {
+      for (const [index, entry] of jobs.entries()) {
+        const receipt = entry.addition;
+        if (!receipt) continue;
+        setUndoProgress({ batchId, current: index + 1, total: jobs.length });
+        try {
+          await api.undoAlbumAddition(receipt.albumId, receipt.undoToken, AbortSignal.timeout(requestTimeout));
+          rememberEntry({ ...entry, addition: undefined, undoResult: 'undone' });
+          refreshLibrary = true;
+        } catch (error) {
+          if (error instanceof ApiError && (error.status === 404 || error.status === 409)) {
+            rememberEntry({ ...entry, addition: undefined, undoResult: error.status === 404 ? 'off-shelf' : 'protected' });
+            refreshLibrary = true;
+          } else retry += 1;
+        }
+      }
+    } finally {
+      if (retry) setUndoIssue({ batchId, count: retry });
+      operationInProgress.current = false;
+      setUndoProgress(undefined);
+      setReceiptClock(Date.now());
+      onImportingChange(false);
+      if (refreshLibrary) onSuccess();
+    }
+  };
+
+  const activeEntries = entries.filter(entry => !removedFromImport(entry));
+  const undoBatches = new Map<string, ImportEntry[]>();
+  for (const entry of entries) {
+    if (!entry.batchId || (entry.status !== 'imported' && entry.status !== 'found')) continue;
+    const batch = undoBatches.get(entry.batchId) ?? [];
+    batch.push(entry);
+    undoBatches.set(entry.batchId, batch);
+  }
+  const importRecovery = [...undoBatches].reverse();
+  const outcomes = new Map(activeEntries.map(entry => [entry.album.discogsId, entry]));
+  const processedTitles = new Set(activeEntries.map(entry => titleKey(entry.album)));
   const remaining = catalog.filter(album => !processedTitles.has(titleKey(album)));
   const selected = remaining.filter(album => selectedIds.has(album.discogsId));
   const reviewTitles = new Set(reviewNotices.map(({ choice }) => titleKey(choice)));
@@ -505,7 +641,7 @@ export const DiscogsImporter = ({ open, onOpen, onClose, onSuccess, onImportingC
   const eligibleTitleCount = new Set(remaining.map(titleKey)).size;
   const retryJobs = entries.filter(entry => entry.status === 'failed');
   const resumeJobs = entries.filter(entry => entry.status === 'pending' || entry.status === 'sending');
-  const visibleAlbums = new Map(entries.map(entry => [entry.album.discogsId, entry.album]));
+  const visibleAlbums = new Map(activeEntries.map(entry => [entry.album.discogsId, entry.album]));
   for (const album of catalog) visibleAlbums.set(album.discogsId, album);
   const pressingsByTitle = new Map<string, ImportEntry['album'][]>();
   for (const album of visibleAlbums.values()) {
@@ -515,7 +651,7 @@ export const DiscogsImporter = ({ open, onOpen, onClose, onSuccess, onImportingC
     pressingsByTitle.set(title, pressings);
   }
   const countsByShelf = (status: 'imported' | 'found' | 'failed') => shelves.flatMap(shelf => {
-    const count = entries.filter(entry => entry.status === status && entry.destination === shelf).length;
+    const count = activeEntries.filter(entry => entry.status === status && entry.destination === shelf).length;
     const description = status === 'found' ? 'found in' : status === 'imported' ? 'imported to' : 'failed to import to';
     return count ? [`${count} ${description} ${shelfNames[shelf]}`] : [];
   });
@@ -527,6 +663,7 @@ export const DiscogsImporter = ({ open, onOpen, onClose, onSuccess, onImportingC
     ...countsByShelf('failed'),
   ].join(' · ');
   const progressText = progress ? `Importing ${progress.current} of ${progress.total} to ${shelfNames[progress.destination]}…` : null;
+  const undoProgressText = undoProgress ? `Undoing imported title ${undoProgress.current} of ${undoProgress.total}…` : null;
   const recoveryText = recovery === 'checking' ? 'Checking your shelves for this import…'
     : recovery === 'error' ? 'Could not check which records were saved. Check your shelves again to continue.'
       : initialRecovery && resumeJobs.length > 0 ? 'An import was interrupted. Outcomes found on your shelves are shown below.'
@@ -660,7 +797,8 @@ export const DiscogsImporter = ({ open, onOpen, onClose, onSuccess, onImportingC
     reviewOrigin.current = null;
     setReviewingSelection(false);
     pageRead.current?.abort();
-    setShowBackgroundStatus(progress !== null || resumeJobs.length > 0 || recovery === 'checking' || recovery === 'error');
+    setShowBackgroundStatus(progress !== null || !!undoProgress || Number.isFinite(nextUndoDeadline) || resumeJobs.length > 0 ||
+      recovery === 'checking' || recovery === 'error');
     if (!progress && !draft) setPreviousDestination(undefined);
     onClose();
   };
@@ -727,7 +865,7 @@ export const DiscogsImporter = ({ open, onOpen, onClose, onSuccess, onImportingC
   const confirmSelectionImport = () => {
     if (!canReviewSelection || !reviewingSelection) return;
     reviewOrigin.current = null;
-    reviewFocus.current = 'overview';
+    focusImportOutcome.current = true;
     setReviewingSelection(false);
     void importRecords(selected.map(album => entryFor(album, destination)));
   };
@@ -802,18 +940,25 @@ export const DiscogsImporter = ({ open, onOpen, onClose, onSuccess, onImportingC
     </article>;
   };
 
+  const renderImportRecovery = ([batchId, batch]: [string, ImportEntry[]]) => (
+    <ImportRecovery key={batchId} batchId={batchId} batch={batch} receiptClock={receiptClock} busy={busy}
+      running={undoProgress?.batchId === batchId} retryCount={undoIssue?.batchId === batchId ? undoIssue.count : 0}
+      onUndo={undoImport} />
+  );
+
   if (!open) {
     if (!showBackgroundStatus && !draft) return null;
     return (
       <aside className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-gray-300 bg-white p-3" aria-label="Discogs import status">
         <p className="min-w-0 flex-1 basis-44 text-sm font-medium" role="status">
-          {!showBackgroundStatus ? `Discogs review · ${draftSummary}` : progressText ?? (recovery === 'checking' ? 'Checking your shelves for an interrupted Discogs import…'
+          {!showBackgroundStatus ? `Discogs review · ${draftSummary}` : undoProgressText ?? progressText ?? (recovery === 'checking' ? 'Checking your shelves for an interrupted Discogs import…'
             : resumeJobs.length ? 'Discogs import has records to review'
               : stopped ? 'Discogs import stopped' : 'Discogs import finished')}
           {showBackgroundStatus && !progress && summary ? ` · ${summary}` : ''}
+          {showBackgroundStatus && !undoProgress && !progress && Number.isFinite(nextUndoDeadline) ? ' · Undo available' : ''}
         </p>
         <button type="button" className={secondaryAction} onClick={onOpen}>{showBackgroundStatus ? 'Reopen Discogs import' : 'Open Discogs review'}</button>
-        {showBackgroundStatus && !progress && recovery !== 'checking' && (
+        {showBackgroundStatus && !progress && !undoProgress && recovery !== 'checking' && (
           <button type="button" className="min-h-11 px-2 text-sm text-gray-600" onClick={() => setShowBackgroundStatus(false)}>Dismiss</button>
         )}
       </aside>
@@ -963,7 +1108,13 @@ export const DiscogsImporter = ({ open, onOpen, onClose, onSuccess, onImportingC
           </ul>}
         </section>}
         <div hidden={reviewingSelection} className="space-y-4 p-4 sm:p-6">
-          {(summary || progressText) && <p className="text-sm font-medium text-gray-900" role="status">{progressText ?? summary}</p>}
+          {(summary || progressText) && <p ref={importOutcome} tabIndex={-1} className="text-sm font-medium text-gray-900" role="status">{progressText ?? summary}</p>}
+          {undoProgressText && <p className="text-sm font-medium text-gray-900" role="status">{undoProgressText}</p>}
+          {importRecovery[0] && renderImportRecovery(importRecovery[0])}
+          {importRecovery.length > 1 && <details className="rh-pressing-secondary">
+            <summary>Earlier import batches</summary>
+            <div className="space-y-3">{importRecovery.slice(1).map(renderImportRecovery)}</div>
+          </details>}
           {(stopping || progress || stopped) && <p className="text-sm text-gray-600" role="status">
             {stopping ? 'The current record will finish, then the import will stop.'
               : progress ? 'The import continues if you close this window.'

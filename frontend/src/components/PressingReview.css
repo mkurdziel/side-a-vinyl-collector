@@ -172,6 +172,11 @@
   gap: 6px;
 }
 
+.rh-pressing-review__footer--replacement {
+  max-block-size: 65vh;
+  max-block-size: 65dvh;
+}
+
 @media (max-width: 25rem) {
   .rh-pressing-review__actions {
     display: grid;
