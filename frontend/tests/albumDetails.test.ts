@@ -271,7 +271,7 @@ describe('pressing comparison evidence', () => {
       format: 'Vinyl · LP', matrixRunouts: [
         { value: 'SHARED-A', description: 'Side A' },
         { value: id === 420 ? 'OLD-C-420' : 'NEW-D-430', description: id === 420 ? 'Side C' : 'Side D' },
-        { value: id === 420 ? 'OLD-420' : 'NEW-430', description: id === 420 ? 'Side B, etched' : 'B-side, stamped' },
+        { value: id === 420 ? 'OLD-420' : 'NEW-430', description: id === 420 ? 'Runout side B, variant 1' : 'Runout B' },
       ],
     } : null }));
     await act(async () => {
@@ -308,8 +308,8 @@ describe('pressing comparison evidence', () => {
     const confirmation = actions.findByProps({ role: 'group' });
     expect(textOf(confirmation)).toContain('Replace the pressing for Dummy in Collection?');
     const comparison = confirmation.findByType('dl');
-    expect(textOf(comparison)).toContain('Current saved pressingDiscogs 420Runout · Side B · OLD-420Side B, etched');
-    expect(textOf(comparison)).toContain('Proposed pressingDiscogs 430Runout · Side B · NEW-430B-side, stamped');
+    expect(textOf(comparison)).toContain('Current saved pressingDiscogs 420Runout · Side B · OLD-420Runout side B, variant 1');
+    expect(textOf(comparison)).toContain('Proposed pressingDiscogs 430Runout · Side B · NEW-430Runout B');
     expect(button('Confirm pressing').props['aria-describedby']).toBe(comparison.parent!.props.id);
     expect(onSavePressing).not.toHaveBeenCalled();
     await act(async () => button('Cancel').props.onClick());
@@ -348,7 +348,7 @@ describe('pressing comparison evidence', () => {
     expect(button('Undo pressing change')).toBeUndefined();
   });
 
-  it.each(['shared', 'different sides', 'unlabeled', 'only saved'] as const)(
+  it.each(['shared', 'different sides', 'unlabeled', 'combined sides', 'only saved'] as const)(
     'compares catalog numbers when runouts are %s', async mode => {
       const saved = { ...album, discogs_id: 420 };
       const onSavePressing = vi.fn();
@@ -356,6 +356,7 @@ describe('pressing comparison evidence', () => {
         shared: [{ value: 'SHARED-A', description: 'Side A' }, { value: 'shared-a', description: 'Side A' }],
         'different sides': [{ value: 'ETCH-420', description: 'Side A' }, { value: 'ETCH-430', description: 'Side B' }],
         unlabeled: [{ value: 'ETCH-420' }, { value: 'ETCH-430' }],
+        'combined sides': [{ value: 'ETCH-420', description: 'Runout A/B' }, { value: 'ETCH-430', description: 'Runout A' }],
         'only saved': [{ value: 'ETCH-420', description: 'Side A' }],
       }[mode]!;
       getPressingDetails.mockImplementation(async id => ({ pressing: {

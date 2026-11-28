@@ -127,7 +127,11 @@ function runoutsBySide(markings: readonly Runout[]) {
   for (const mark of markings) {
     const value = mark.value.trim();
     if (!value) continue;
-    const sides = new Set([...explicitRunoutSide(mark.description ?? ''), ...explicitRunoutSide(value)]);
+    const description = mark.description ?? '';
+    const sides = new Set([...explicitRunoutSide(description), ...explicitRunoutSide(value)]);
+    // Discogs also uses labels such as "Runout A" without the word "side".
+    const runoutSide = description.match(/^\s*\(?runout\s*[-:]?\s*([A-Z])\b(?!\s*(?:\/|&|and\b)\s*[A-Z]\b)/i)?.[1];
+    if (runoutSide) sides.add(runoutSide.toUpperCase());
     if (sides.size !== 1) continue;
     const [side] = sides;
     const sideMarks = bySide.get(side) ?? new Map<string, Runout>();
