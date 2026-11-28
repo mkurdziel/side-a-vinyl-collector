@@ -172,9 +172,26 @@
   gap: 6px;
 }
 
-.rh-pressing-review__footer--replacement {
+.rh-pressing-review__footer--confirmation {
+  display: flex;
+  flex-direction: column;
   max-block-size: 80vh;
   max-block-size: 80dvh;
+  overflow: hidden;
+}
+
+.rh-pressing-review__footer--confirmation > p {
+  flex: none;
+}
+
+.rh-pressing-review__confirmation-evidence {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 8px;
+}
+
+.rh-pressing-review__confirmation-evidence:focus-visible {
+  outline-offset: -3px;
 }
 
 @media (max-width: 25rem) {
@@ -221,7 +238,8 @@
     overflow: visible;
   }
 
-  .rh-pressing-review__footer {
+  .rh-pressing-review__footer,
+  .rh-pressing-review__confirmation-evidence {
     max-block-size: none;
     overflow: visible;
   }

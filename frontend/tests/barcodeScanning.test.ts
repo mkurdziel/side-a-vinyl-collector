@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { quagga, scanBarcode, addAlbum, updateStatus } = vi.hoisted(() => ({
+const { quagga, scanBarcode, addAlbum, updateStatus, getPressingDetails } = vi.hoisted(() => ({
   quagga: {
     init: vi.fn(), start: vi.fn(), stop: vi.fn(), onDetected: vi.fn(), offDetected: vi.fn(),
     CameraAccess: { enumerateVideoDevices: vi.fn() },
@@ -10,6 +10,7 @@ const { quagga, scanBarcode, addAlbum, updateStatus } = vi.hoisted(() => ({
   scanBarcode: vi.fn(),
   addAlbum: vi.fn(),
   updateStatus: vi.fn(),
+  getPressingDetails: vi.fn(),
 }));
 vi.mock('@ericblade/quagga2', () => ({ default: quagga }));
 vi.mock('react-hot-toast', () => ({
@@ -17,7 +18,7 @@ vi.mock('react-hot-toast', () => ({
 }));
 vi.mock('../src/services/api', async importOriginal => ({
   ...await importOriginal<typeof import('../src/services/api')>(),
-  default: { scanBarcode, addAlbum, updateStatus },
+  default: { scanBarcode, addAlbum, updateStatus, getPressingDetails },
 }));
 
 import { useBarcodeScanner } from '../src/hooks/useBarcodeScanner';
@@ -45,6 +46,7 @@ async function mount(element: ReturnType<typeof createElement>) {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  getPressingDetails.mockResolvedValue({ pressing: null });
   quagga.init.mockImplementation((_config, callback) => callback(null));
   quagga.stop.mockResolvedValue(undefined);
   quagga.CameraAccess.enumerateVideoDevices.mockResolvedValue([]);
