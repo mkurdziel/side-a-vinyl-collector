@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { usePressingPreparation } from '../hooks/usePressingPreparation';
 import { ApiError, type DiscogsAlbum, type PressingDetails, type SavedTitleMatch } from '../services/api';
-import { catalogNumberKey, createPressingDetailsLoader, matchesPressingMedium, pressingFormatFacts, withPressingEvidence } from '../services/pressingEvidence';
+import { catalogNumberKey, createPressingDetailsLoader, matchesPressingMedium, pressingFormatFacts, sharedCatalogNumber, withPressingEvidence } from '../services/pressingEvidence';
 import { formatUndoDeadline } from '../services/undoDeadline';
 import { discogsPressingSearch, discogsReleaseSource, savedCatalogSource, savedCopyContext, savedCopyLabel, type CatalogSource } from '../albumDisplay';
 import { ModalDialog } from './ModalDialog';
@@ -132,6 +132,40 @@ function RunoutMarkings({ markings }: { markings: MatrixRunout[] }) {
       {entries(markings.slice(2))}
     </details>
   )}</>;
+}
+
+function replacementMark(marks: MatrixRunout[], otherMarks: MatrixRunout[]) {
+  const normalize = (mark: MatrixRunout) => mark.value.trim().toLowerCase();
+  const other = new Set(otherMarks.map(normalize));
+  return marks.find(mark => normalize(mark) && !other.has(normalize(mark))) ?? marks.find(mark => normalize(mark));
+}
+
+function ReplacementClue({ title, releaseId, mark, details, physical, busy, onRetry }: {
+  title: string;
+  releaseId: number;
+  mark?: MatrixRunout;
+  details?: ReleaseDetails;
+  physical?: string;
+  busy: boolean;
+  onRetry: (id: number) => void;
+}) {
+  const status = useRef<HTMLParagraphElement>(null);
+  return <div className="min-w-0 [overflow-wrap:anywhere]">
+    <dt className="font-semibold text-gray-900">{title}</dt>
+    <dd className="mt-0.5">
+      <p className="text-gray-600">Discogs {releaseId}</p>
+      {mark ? <p className="rh-pressing-review-clue">Runout · {mark.value}</p> : <>
+        {physical && <p className="rh-pressing-review-clue">{physical}</p>}
+        <p ref={status} tabIndex={-1} role="status" className="text-gray-600">{!details ? 'Checking runouts…'
+          : details.status === 'failed' ? 'Runouts unavailable' : 'No runouts listed'}</p>
+        {details?.status === 'failed' && <button type="button" className="rh-lookup-link -ml-2 text-left" disabled={busy}
+          aria-label={`Retry runouts for ${title.toLowerCase()}`} onClick={() => {
+            status.current?.focus({ preventScroll: true });
+            onRetry(releaseId);
+          }}>Retry runouts</button>}
+      </>}
+    </dd>
+  </div>;
 }
 
 function ReleaseDetailsStatus({ column, releaseId, details, hasRecord = true, hasGaps, onRetry }: {
@@ -426,6 +460,12 @@ export function PressingComparison({
   });
   const lookupRunouts = lookupPressing?.matrixRunouts ?? activeLookup?.pressing?.matrixRunouts ?? [];
   const savedRunouts = savedPressing?.matrixRunouts ?? (alreadySaved ? lookupRunouts : []);
+  const sharedNumber = savedRelease && lookupRelease && sharedCatalogNumber([
+    { releaseId: savedRelease, pressing: savedPressing },
+    { releaseId: lookupRelease, pressing: withPressingEvidence(previewCandidate ?? { releaseId: lookupRelease }, lookupPressing, 'release').pressing },
+  ], searchedNumber);
+  const replacementField = fieldRows.find(row => row.priority === 0 && (row.label === 'Label' || row.label === 'Format' ||
+    (row.label === 'Catalog number' && !sharedNumber)));
   const runoutKeys = (markings: MatrixRunout[]) => [...new Set(markings.map(marking => marking.value.trim().toLowerCase()))].sort().join('\n');
   const runoutsDiffer = lookupRunouts.length && savedRunouts.length && runoutKeys(lookupRunouts) !== runoutKeys(savedRunouts);
   const runoutRow = lookupRunouts.length || savedRunouts.length ? [{
@@ -600,7 +640,8 @@ export function PressingComparison({
             </div>
           </div>
           {offerKeepPressing && selected && (
-            <section className="rh-pressing-review__footer grid gap-2 px-4 py-2 sm:px-6" aria-label="Pressing actions">
+            <section className={`rh-pressing-review__footer grid gap-2 px-4 py-2 sm:px-6${saveStatus && savedRelease ? ' rh-pressing-review__footer--replacement' : ''}`}
+              aria-label="Pressing actions">
               {savedReleaseChanged && <p ref={changedNotice} tabIndex={-1} role="status" className="text-sm text-gray-600">
                 {alreadySaved ? 'The saved copy was updated and now matches this pressing.' : 'The saved pressing changed. Open the listing evidence before confirming again.'}
               </p>}
@@ -611,12 +652,19 @@ export function PressingComparison({
                     {savedRelease ? 'Replace the pressing for' : 'Save a pressing for'} {availableCopies.length === 1
                       ? `${selected.title} in ${selectedShelf}` : savedCopyLabel(selected)}?
                   </p>
-                  {selectedEvidence && <PressingSelectionSummary compact id={selectionSummaryId} searchedNumber={searchedNumber}
-                    formats={candidates.map(choice => choice.pressing?.format ?? '')} choice={selectedEvidence}
-                    clue={reviewClues[selectedEvidence.releaseId]} />}
-                  <p className="text-xs text-gray-600">{savedRelease && availableCopies.length === 1
-                    ? `This replaces Discogs release ${savedRelease} with the selected release.`
-                    : 'This links the exact Discogs release to your saved entry.'}</p>
+                  {savedRelease && lookupRelease ? <dl id={selectionSummaryId} className="grid grid-cols-2 gap-3 border-y border-gray-200 py-2 text-xs">
+                    <ReplacementClue title="Current saved pressing" releaseId={savedRelease} mark={replacementMark(savedRunouts, lookupRunouts)}
+                      details={savedDetails} physical={replacementField && `${replacementField.label} · ${replacementField.savedValue}`}
+                      busy={busy} onRetry={retryDetails} />
+                    <ReplacementClue title="Proposed pressing" releaseId={lookupRelease} mark={replacementMark(lookupRunouts, savedRunouts)}
+                      details={lookupDetails} physical={replacementField && `${replacementField.label} · ${replacementField.lookupValue}`}
+                      busy={busy} onRetry={retryDetails} />
+                  </dl> : <>
+                    {selectedEvidence && <PressingSelectionSummary compact id={selectionSummaryId} searchedNumber={searchedNumber}
+                      formats={candidates.map(choice => choice.pressing?.format ?? '')} choice={selectedEvidence}
+                      clue={reviewClues[selectedEvidence.releaseId]} />}
+                    <p className="text-xs text-gray-600">This links the exact Discogs release to your saved entry.</p>
+                  </>}
                   {saveStatus === 'failed' && <p id={saveErrorId} role="alert" className="text-sm text-red-600">{saveSelection?.message}</p>}
                   <div className="rh-pressing-review__actions">
                     <button type="button" className="rh-lookup-link" aria-disabled={busy} onClick={cancelSave}>Cancel</button>

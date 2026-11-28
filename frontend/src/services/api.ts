@@ -215,10 +215,11 @@ class ApiService {
     });
   }
 
-  undoAlbumAddition(id: number, undoToken: string): Promise<{ album: Album }> {
+  undoAlbumAddition(id: number, undoToken: string, signal?: AbortSignal): Promise<{ album: Album }> {
     return this.request(`/api/albums/${id}/addition/undo`, {
       method: 'POST',
       body: JSON.stringify({ undoToken }),
+      signal,
     });
   }
 
