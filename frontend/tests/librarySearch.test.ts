@@ -985,7 +985,9 @@ describe('library and catalog search', () => {
     });
     searchCatalogNumber.mockResolvedValue({ local: [], catalogSampled: true,
       discogs: [{ ...choices[0], pressingChoices: choices, pressingSampled: true }] });
-    addAlbum.mockResolvedValue({ album: { ...saved, title: catalog.album, status: 'collection', discogs_id: 109 } });
+    const added = { ...saved, title: catalog.album, status: 'collection' as const, discogs_id: 109 };
+    addAlbum.mockResolvedValue({ album: added, undoToken: 'exact-109', expiresAt: new Date(Date.now() + 600_000).toISOString() });
+    undoAlbumAddition.mockResolvedValue({ album: added });
     await renderLibrary();
     await act(async () => button('Add Album').props.onClick());
     await act(async () => renderer.root.findByType(AddMenu).props.onCatalogNumberClick());
@@ -1014,8 +1016,13 @@ describe('library and catalog search', () => {
     await act(async () => picker.findByProps({ value: 109 }).props.onChange());
     expect(JSON.stringify(renderer.toJSON())).toContain('Only part of the Discogs results are shown.');
     await act(async () => picker.findByType('form').props.onSubmit({ preventDefault: () => {} }));
-    expect(addAlbum).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ discogsId: 109, status: 'collection' }));
+    expect(addAlbum).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ discogsId: 109, status: 'collection', allowUndo: true }));
     expect(addAlbum.mock.lastCall?.[0].year).toBeUndefined();
+    const undo = button('Undo adding Giant Steps by John Coltrane, Discogs release 109 to Collection');
+    await act(async () => undo.props.onClick({ currentTarget: { closest: () => null } }));
+    expect(undoAlbumAddition).toHaveBeenCalledExactlyOnceWith(added.id, 'exact-109');
+    expect(button('Review pressing · Giant Steps by John Coltrane, Discogs release 101')).toBeDefined();
+    expect(renderer.root.findByProps({ id: 'album-search' }).props.value).toBe('ABC-123');
   });
 
   it('puts the catalog number source, counts, and saved-release evidence before catalog cards', async () => {
@@ -1243,11 +1250,12 @@ describe('library and catalog search', () => {
     expect(addAlbum.mock.lastCall?.[0].year).toBeUndefined();
     expect(JSON.parse(localStorage.getItem('side-a-library-undo:addition:54:addition-54') ?? 'null'))
       .toMatchObject({ id: 54, status: 'collection' });
-    const undo = button(`Undo adding ${label} to Collection`);
+    const undoLabel = 'Undo adding Giant Steps by John Coltrane to Collection';
+    const undo = button(undoLabel);
     expect(undo).toBeDefined();
     await act(async () => undo.props.onClick({ currentTarget: { closest: () => null } }));
     expect(undoAlbumAddition).toHaveBeenCalledExactlyOnceWith(54, 'addition-54');
-    expect(button(`Undo adding ${label} to Collection`)).toBeUndefined();
+    expect(button(undoLabel)).toBeUndefined();
     expect(button(`Review pressing · ${label}`)).toBeDefined();
     expect(renderer.root.findByProps({ id: 'album-search' }).props.value).toBe('Giant Steps');
   });

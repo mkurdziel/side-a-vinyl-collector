@@ -70,6 +70,38 @@ describe('Album CRUD Operations', () => {
   });
 
   describe('POST /api/albums', () => {
+    it('undoes an exact pressing addition and removes only the barcode created with it', async () => {
+      const identity = { artist: 'Exact pressing fixture', album: 'Known album', status: 'wishlist' };
+      const original = await request(app).post('/api/albums').send({
+        ...identity, catalogListing: { source: 'discogs', kind: 'master', id: 4089 }, barcode: '7500000011111',
+      }).expect(201);
+      const id = original.body.album.id;
+      const url = `/api/albums/${id}`;
+      await request(app).delete(url).expect(200);
+      const added = await request(app).post('/api/albums').send({
+        ...identity, applyCatalogReference: true, allowUndo: true, discogsId: 4099, barcode: '7500000022222',
+      }).expect(201);
+      expect(added.body.album).toMatchObject({ id, discogs_id: 4099, status: 'wishlist' });
+      const undo = () => request(app).post(`${url}/addition/undo`).send({ undoToken: added.body.undoToken });
+      const competing = await Promise.all([undo(), undo()]);
+      expect(competing.map(response => response.status).sort()).toEqual([200, 404]);
+      await request(app).get(url).expect(404);
+      expect((await testPool.query('SELECT barcode FROM barcodes WHERE album_id = $1', [id])).rows).toEqual([{ barcode: '7500000011111' }]);
+      expect((await testPool.query('SELECT discogs_id, catalog_listing FROM albums WHERE id = $1', [id])).rows[0])
+        .toEqual({ discogs_id: null, catalog_listing: { source: 'discogs', kind: 'master', id: 4089 } });
+    });
+
+    it('refuses exact addition Undo after the pressing was updated', async () => {
+      const added = await request(app).post('/api/albums').send({
+        artist: 'Exact pressing fixture', album: 'Updated album', applyCatalogReference: true, allowUndo: true, discogsId: 4211,
+      }).expect(201);
+      const id = added.body.album.id;
+      await testPool.query('UPDATE albums SET discogs_id = $1 WHERE id = $2', [4212, id]);
+      await request(app).post(`/api/albums/${id}/addition/undo`).send({ undoToken: added.body.undoToken }).expect(409);
+      const preserved = await request(app).get(`/api/albums/${id}`).expect(200);
+      expect(preserved.body.album).toMatchObject({ discogs_id: 4212, status: 'collection' });
+    });
+
     it('undoes only the exact catalog addition and preserves the previous catalog reference', async () => {
       const original = await request(app).post('/api/albums').send({
         artist: 'Exact addition', album: 'Prior release', discogsId: 4100,

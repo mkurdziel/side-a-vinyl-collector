@@ -128,7 +128,7 @@ describe('pressing candidate evidence', () => {
     expect(renderer!.root.findByProps({ type: 'radio', value: 505 }).props.checked).toBe(false);
     await toggleComparison();
     await toggleComparison();
-    expect(textOf(renderer!.root.findByType('thead'))).toBe('EvidenceFirst listing 504Second listing 505');
+    expect(textOf(renderer!.root.findByType('thead'))).toBe('EvidenceListing A 504Listing B 505');
     expect(button('Go to 1 pinned pressing')).toBeDefined();
     await act(async () => button('Previous pressings').props.onClick());
     const retained = renderer!.root.findByProps({ type: 'radio', value: 502 });
@@ -173,7 +173,10 @@ describe('pressing candidate evidence', () => {
     expect(textOf(details)).toContain('LPS 7309 · LP 7309');
     expect(textOf(details)).toContain('Reissue · Repress');
     expect(getPressingDetails.mock.calls.map(([id]) => id)).toEqual([firstId, secondId]);
-    expect(radioLabels().every(label => textOf(label).includes('Compared'))).toBe(true);
+    expect(textOf(radioLabels()[0])).toContain('Listing A');
+    expect(textOf(radioLabels()[0])).toContain('Runout · ETCH-A');
+    expect(textOf(radioLabels()[1])).toContain('Listing B');
+    expect(textOf(radioLabels()[1])).toContain('No runouts listed');
     expect(renderer!.root.findAllByProps({ type: 'radio' }).every(radio => !radio.props.checked)).toBe(true);
     expect(onSelect).not.toHaveBeenCalled();
   });
@@ -213,8 +216,8 @@ describe('pressing candidate evidence', () => {
     expect(chooser.findAllByType('table')).toHaveLength(0);
     await toggleComparison();
     const comparison = chooser.findByType('table');
-    expect(textOf(comparison.findByType('thead'))).toContain('Saved pressing 22');
-    expect(textOf(comparison.findByType('thead'))).toContain('Catalog example 21');
+    expect(textOf(comparison.findByType('thead'))).toContain('Listing A 22Saved pressing');
+    expect(textOf(comparison.findByType('thead'))).toContain('Listing B 21');
     const evidenceRows = comparison.findByType('tbody').findAllByType('tr');
     expect(evidenceRows.map(row => textOf(row.findByType('th')))).toEqual(['Runout marks']);
     const details = chooser.findAllByType('details').find(node => textOf(node.findByType('summary')) === 'Discogs listing details')!;
@@ -325,7 +328,7 @@ describe('pressing candidate evidence', () => {
     expect(selectByLabel('First listing')).toBe(first);
     expect(selectByLabel('Second listing')).toBe(second);
     expect(second.findAllByType('option').map(option => option.props.value)).toEqual([101, 103]);
-    expect(textOf(renderer!.root.findByType('thead'))).toBe('EvidenceFirst listing 102Second listing 103');
+    expect(textOf(renderer!.root.findByType('thead'))).toBe('EvidenceListing A 102Listing B 103');
     expect(textOf(renderer!.root.findByType('tbody').findAllByType('tr')[0])).toBe('LabelDiffersBlue NoteContemporary');
     expect(textOf(renderer!.root.findByType('caption'))).toBe('Physical evidence');
     expect(textOf(button('Check pair runouts').parent!)).toBe('Check the center label.Check pair runouts');
@@ -558,7 +561,7 @@ describe('pressing candidate evidence', () => {
     await act(async () => mediumFilter.props.onChange({ target: { value: 'CD' } }));
     expect(radios()).toEqual([4, 5]);
     expect(status()).toContain('2 CD pressings');
-    expect(textOf(renderer!.root.findByType('table').findByType('thead'))).toBe('EvidenceCatalog reference 1Selected pressing outside filter 2');
+    expect(textOf(renderer!.root.findByType('table').findByType('thead'))).toBe('EvidenceListing A 1Listing B 2Selected pressing outside filter');
     expect(textOf(renderer!.root.findByType('section'))).toContain('Discogs release 1');
     expect(button('Show selected pressing in All media')).toBeDefined();
     const pinnedSelection = renderer!.root.findAllByType('button').find(control => control.props['aria-label']?.startsWith('Select pressing ·'))!;
@@ -635,15 +638,15 @@ describe('pressing candidate evidence', () => {
     expect(focus).toHaveBeenCalledOnce();
     expect(onSelect).not.toHaveBeenCalled();
     expect(renderer!.root.findByProps({ type: 'radio', value: 2 }).props.checked).toBe(false);
-    expect(preview()).toBe('EvidenceSaved pressing 1Catalog example 2');
+    expect(preview()).toBe('EvidenceListing A 1Saved pressingListing B 2');
 
     await act(async () => renderer!.update(picker(2)));
-    expect(preview()).toBe('EvidenceSaved pressing 1Selected pressing 2');
+    expect(preview()).toBe('EvidenceListing A 1Saved pressingListing B 2Selected pressing');
     expect(textOf(radioLabels()[1])).toContain('Selected pressing');
     expect(renderer!.root.findByProps({ type: 'radio', value: 2 }).props.checked).toBe(true);
 
     await act(async () => renderer!.update(picker(1)));
-    expect(preview()).toBe('EvidenceCatalog reference 2Saved pressing selected 1');
+    expect(preview()).toBe('EvidenceListing A 2Listing B 1Saved pressing selected');
     expect(textOf(radioLabels()[0])).toContain('Saved pressing selected');
     expect(textOf(renderer!.root.findByType('table'))).toContain('MixDiffersMonoStereo');
   });

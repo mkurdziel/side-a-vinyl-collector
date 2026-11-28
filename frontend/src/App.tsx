@@ -15,7 +15,7 @@ import { ManualAlbumDialog, type ManualAlbumDraft } from './components/ManualAlb
 import type { StoredManualAlbumDraft } from './services/manualAlbumDrafts';
 import { formatUndoDeadline } from './services/undoDeadline';
 import { CatalogPressingPicker } from './components/CatalogPressingPicker';
-import { RemovalHistory, type CatalogAdditionRecovery, type RemovalHistoryHandle } from './components/RemovalHistory';
+import { RemovalHistory, type CatalogAdditionControls, type CatalogAdditionRecovery, type RemovalHistoryHandle } from './components/RemovalHistory';
 import { isSingleCharacterName, lookupMode, readSearchSession, searchesCatalog, writeSearchSession, type AddSearchOrigin, type LookupAnchor, type LookupMode, type LookupNavigation, type NameSearchScope, type ResultKind, type SearchScope } from './services/searchSession';
 import { barcodeFromSearch } from './services/barcodeInput';
 
@@ -380,6 +380,11 @@ function App() {
   const activeShelfButton = useRef<HTMLButtonElement>(null);
   const returnFocusShelf = useRef<Shelf>(undefined);
   const removalHistory = useRef<RemovalHistoryHandle>(null);
+  const additionRecovery: CatalogAdditionControls = {
+    receipts: additionReceipts,
+    record: (album, receipt) => removalHistory.current?.recordAddition(album, receipt),
+    undo: (id, token) => removalHistory.current?.undoAddition(id, token) ?? Promise.resolve(false),
+  };
 
   const viewMode = shelfRequest.view;
   const currentShelf = shelfResult?.request.view === viewMode &&
@@ -984,7 +989,7 @@ function App() {
         coverImageUrl: confirmed?.coverImageUrl ?? album.coverImageUrl,
         ...(confirmed ? catalogSaveReference(confirmed) : catalogAlbumReference(album)),
         applyCatalogReference: true,
-        ...(confirmed ? {} : { allowUndo: true }),
+        allowUndo: true,
         status: destination,
       });
       if (undoToken && expiresAt) removalHistory.current?.recordAddition(saved, { undoToken, expiresAt });
@@ -1689,6 +1694,8 @@ function App() {
                     const catalogLabel = catalogRecordLabel(album, source);
                     const hasPressings = source?.kind === 'pressing' || !!album.pressingChoices?.length;
                     const addition = additionReceipts.find(receipt => receipt.id === albumId && receipt.status === savedShelf);
+                    const addedReleaseId = album.titleMatches?.find(match => match.id === albumId)?.discogs_id
+                      ?? (album.existingMatch === 'release' ? album.discogsId : undefined);
                     const pressingLabel = [album.pressing?.catalogNumber, album.pressing?.format, album.pressing?.country].filter(Boolean).join(' · ');
                     return (
                       <article key={key} data-lookup-result="catalog" data-lookup-target={catalogResultTarget(album)}
@@ -1747,7 +1754,7 @@ function App() {
                           {addition && <div className="grid gap-1">
                             <button type="button" className="rh-lookup-link text-left" aria-busy={!!addition.undoing}
                               aria-disabled={!!addition.undoing || !!pending}
-                              aria-label={`Undo adding ${catalogLabel} to ${shelfLabel[addition.status]}`}
+                              aria-label={`Undo adding ${album.album} by ${album.artist}${addedReleaseId ? `, Discogs release ${addedReleaseId}` : ''} to ${shelfLabel[addition.status]}`}
                               onClick={event => {
                                 if (addition.undoing || pending) return;
                                 const button = event.currentTarget;
@@ -1902,6 +1909,7 @@ function App() {
           }}
           onMoveSaved={moveLookupAlbum}
           onUndoMove={undoShelfMove}
+          additionRecovery={additionRecovery}
           onOpenSaved={inspectSavedAlbum}
           onSavePressing={confirmSavedPressing}
           onUndoPressing={undoSavedPressing}
@@ -1929,6 +1937,7 @@ function App() {
             setManualEntry({ draft: draft ?? {}, shelf: viewMode });
           }}
           onMoveSaved={moveScannedAlbum}
+          additionRecovery={additionRecovery}
           onOpenSaved={inspectSavedAlbum}
           onSavePressing={confirmSavedPressing}
           onUndoPressing={undoSavedPressing}

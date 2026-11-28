@@ -161,8 +161,8 @@ export const addAlbum = asyncHandler(async (req: Request, res: Response) => {
   if (applyCatalogReference && releaseId != null && (catalogListing || !isDatabaseId(releaseId))) {
     throw new AppError('Choose a valid Discogs release or an album listing', 400);
   }
-  if (allowUndo !== undefined && (typeof allowUndo !== 'boolean' || (allowUndo && (!applyCatalogReference || releaseId != null || barcode)))) {
-    throw new AppError('Addition undo is available for a catalog album saved without a pressing.', 400);
+  if (allowUndo !== undefined && (typeof allowUndo !== 'boolean' || (allowUndo && !applyCatalogReference))) {
+    throw new AppError('Addition undo requires a catalog save.', 400);
   }
 
   const client = await pool.connect();
@@ -212,6 +212,12 @@ export const addAlbum = asyncHandler(async (req: Request, res: Response) => {
         [discogsId ?? null, catalogListing, albumId]);
     }
 
+    // Undo owns only a barcode association this transaction actually created.
+    const addedBarcodeId = barcode ? (await client.query<{ id: number }>(
+      'INSERT INTO barcodes (barcode, album_id) VALUES ($1, $2) ON CONFLICT (barcode) DO NOTHING RETURNING id',
+      [barcode, albumId],
+    )).rows[0]?.id : undefined;
+
     let undo: { undoToken: string; expiresAt: string } | undefined;
     if (allowUndo) {
       const membershipId = membership.rows[0]?.id;
@@ -221,24 +227,16 @@ export const addAlbum = asyncHandler(async (req: Request, res: Response) => {
       const { rows: [receipt] } = await client.query<{ expires_at: Date }>(`
         INSERT INTO album_addition_undo (
           collection_id, token_digest, expected_status, expected_catalog_listing, expected_artwork_provenance,
-          previous_discogs_id, previous_catalog_listing, expires_at
+          previous_discogs_id, previous_catalog_listing, expected_discogs_id, added_barcode_id, expires_at
         )
-        SELECT c.id, $2, c.status, a.catalog_listing, a.cover_art_provenance, $3, $4,
+        SELECT c.id, $2, c.status, a.catalog_listing, a.cover_art_provenance, $3, $4, a.discogs_id, $5,
           clock_timestamp() + INTERVAL '10 minutes'
         FROM collections c JOIN albums a ON a.id = c.album_id
         WHERE c.id = $1
         RETURNING expires_at
-      `, [membershipId, undoTokenDigest(undoToken), previous?.discogs_id ?? null, previous?.catalog_listing ?? null]);
+      `, [membershipId, undoTokenDigest(undoToken), previous?.discogs_id ?? null, previous?.catalog_listing ?? null, addedBarcodeId ?? null]);
       if (!receipt) throw new Error('Could not record the album addition.');
       undo = { undoToken, expiresAt: receipt.expires_at.toISOString() };
-    }
-
-    // If barcode provided, store mapping
-    if (barcode) {
-      await client.query(
-        'INSERT INTO barcodes (barcode, album_id) VALUES ($1, $2) ON CONFLICT (barcode) DO NOTHING',
-        [barcode, albumId]
-      );
     }
 
     await client.query('COMMIT');
@@ -329,19 +327,24 @@ export const undoAlbumAddition = asyncHandler(async (req: Request, res: Response
       collection_id: number;
       previous_discogs_id: number | null;
       previous_catalog_listing: CatalogListing | null;
+      added_barcode_id: number | null;
     }>(`
       DELETE FROM album_addition_undo undo USING collections c, albums a
       WHERE c.album_id = $1 AND a.id = c.album_id AND undo.collection_id = c.id AND undo.token_digest = $2
         AND undo.expires_at > clock_timestamp() AND c.status = undo.expected_status AND c.notes IS NULL
-        AND a.discogs_id IS NULL AND a.catalog_listing IS NOT DISTINCT FROM undo.expected_catalog_listing
+        AND a.discogs_id IS NOT DISTINCT FROM undo.expected_discogs_id
+        AND a.catalog_listing IS NOT DISTINCT FROM undo.expected_catalog_listing
         AND a.cover_art_provenance IS NOT DISTINCT FROM undo.expected_artwork_provenance
         AND NOT EXISTS (SELECT 1 FROM album_move_undo move WHERE move.collection_id = c.id)
-      RETURNING undo.collection_id, undo.previous_discogs_id, undo.previous_catalog_listing
+      RETURNING undo.collection_id, undo.previous_discogs_id, undo.previous_catalog_listing, undo.added_barcode_id
     `, [id, undoTokenDigest(undoToken)]);
     if (!receipt) throw new AppError(staleAdditionUndo, 409);
-    if (receipt.previous_discogs_id != null || receipt.previous_catalog_listing != null || saved.catalog_listing != null) {
+    if (saved.discogs_id !== receipt.previous_discogs_id || receipt.previous_catalog_listing != null || saved.catalog_listing != null) {
       await client.query('UPDATE albums SET discogs_id = $2, catalog_listing = $3 WHERE id = $1',
         [id, receipt.previous_discogs_id, receipt.previous_catalog_listing]);
+    }
+    if (receipt.added_barcode_id !== null) {
+      await client.query('DELETE FROM barcodes WHERE id = $1 AND album_id = $2', [receipt.added_barcode_id, id]);
     }
     await client.query('DELETE FROM collections WHERE id = $1', [receipt.collection_id]);
     await client.query('COMMIT');

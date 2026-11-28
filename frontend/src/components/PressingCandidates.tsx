@@ -50,6 +50,7 @@ interface Props {
   onChangeMedium?: () => void;
   loadDetails?: LoadPressingDetails;
   onReadEvidence?: (releaseId: number, details: PressingDetails) => void;
+  onReviewClue?: (releaseId: number, clue: string) => void;
   uncertainAction?: string;
   morePressingsUrl?: string;
   savedComparison?: ReactNode;
@@ -206,6 +207,7 @@ interface PreviewColumn {
   choice: PressingCandidate;
   listing?: PressingCandidate;
   label: string;
+  pairPosition?: 'A' | 'B';
   state?: EvidenceState;
 }
 
@@ -241,8 +243,10 @@ export function PressingPreview({ reference, target, searchedNumber, showAll = f
     <caption className="sr-only">{showAll ? 'Full listing evidence' : 'Physical evidence'}</caption>
     <thead><tr>
       <th scope="col">Evidence</th>
-      {columns.map(({ choice, label }) => <th key={choice.releaseId} scope="col">
-        {label} <span className="rh-pressing-preview__release">{choice.releaseId}</span>
+      {columns.map(({ choice, label, pairPosition }) => <th key={choice.releaseId} scope="col">
+        {pairPosition ? `Listing ${pairPosition}` : label}{' '}
+        <span className="rh-pressing-preview__release">{choice.releaseId}</span>
+        {pairPosition && label && <span className="rh-pressing-preview__release">{label}</span>}
       </th>)}
     </tr></thead>
     <tbody>{!runoutRow && (!rows.length || (comparedPair && !differences.length)) && <tr><td colSpan={columns.length + 1}>{checking
@@ -373,13 +377,14 @@ function PressingListingDetails({ choice }: { choice: PressingCandidate }) {
   );
 }
 
-export function PressingSelectionSummary({ choice, compact, formats, searchedNumber, id, identityOnly }: {
+export function PressingSelectionSummary({ choice, compact, formats, searchedNumber, id, identityOnly, clue }: {
   choice: PressingCandidate;
   compact?: boolean;
   formats?: readonly string[];
   searchedNumber?: string;
   id?: string;
   identityOnly?: boolean;
+  clue?: string;
 }) {
   if (identityOnly) {
     const number = candidateNumber(choice, searchedNumber);
@@ -387,6 +392,7 @@ export function PressingSelectionSummary({ choice, compact, formats, searchedNum
       <span className="font-semibold text-gray-900">Selected pressing</span>
       {' · '}{number && <><span className="sr-only">Catalog number </span>{number} · </>}
       Discogs<span className="sr-only"> release</span> {choice.releaseId}
+      {clue && <span className="rh-pressing-review-clue block">{clue}</span>}
     </p>;
   }
 
@@ -394,6 +400,7 @@ export function PressingSelectionSummary({ choice, compact, formats, searchedNum
   return <div id={id} className={`min-w-0 text-gray-600 [overflow-wrap:anywhere] ${compact ? 'text-xs' : 'border-t border-gray-200 pt-2 text-sm'}`}>
     <p className="mb-0.5 text-xs font-semibold text-gray-900">Selected pressing</p>
     <PressingFacts choice={choice} compact={compact} formats={formats} searchedNumber={searchedNumber} />
+    {compact && clue && <p className="rh-pressing-review-clue">{clue}</p>}
     {!compact && <>
       {markings.length > 0 && <div className="mt-1">
         <p className="mb-0.5 text-xs text-gray-600">Runout markings</p>
@@ -480,13 +487,14 @@ function CandidateRunout({ choice, result, onRetry, disabled, inTable }: {
   );
 }
 
-export function PressingPairEvidence({ reference, target, searchedNumber, loadDetails, onReadEvidence, onLocate, canLocate, locateContext, unavailableLocation,
+export function PressingPairEvidence({ reference, target, searchedNumber, loadDetails, onReadEvidence, onReviewClue, onLocate, canLocate, locateContext, unavailableLocation,
   disabled, uncertainAction, announceChanges, children }: {
   reference?: PreviewColumn;
   target: PreviewColumn;
   searchedNumber?: string;
   loadDetails?: LoadPressingDetails;
   onReadEvidence?: (releaseId: number, details: PressingDetails) => void;
+  onReviewClue?: (releaseId: number, clue: string) => void;
   onLocate?: (releaseId: number) => void;
   canLocate?: (releaseId: number) => boolean;
   locateContext?: (releaseId: number) => string | undefined;
@@ -524,6 +532,27 @@ export function PressingPairEvidence({ reference, target, searchedNumber, loadDe
   const preview = shouldLoad || columns.some(column => evidence[column.choice.releaseId]) ? full : columns;
   const checkingOverview = shouldLoad && full.some(column => column.state === 'pending');
   const difference = reference && strongestDifference(preview[0].choice, preview[1].choice, searchedNumber);
+  const clueFor = (index: number) => {
+    const column = preview[index];
+    if (!column) return undefined;
+    const release = column.choice;
+    const marks = release.pressing?.matrixRunouts;
+    const mark = difference && difference.label === 'Runout marks' ? difference.values[index] : marks?.find(item => item.value.trim())?.value;
+    if (runoutsOpen && mark) return `Runout · ${mark}`;
+    if (difference && difference.label !== 'Runout marks') return `${difference.label} · ${difference.values[index]}`;
+    if (!runoutsOpen) return undefined;
+    if (column.state === 'pending') return 'Checking runouts…';
+    if (column.state === 'unavailable') return 'Runouts unavailable';
+    return 'No runouts listed';
+  };
+  const firstId = columns[0].choice.releaseId;
+  const secondId = columns[1]?.choice.releaseId;
+  const firstClue = clueFor(0);
+  const secondClue = clueFor(1);
+  useEffect(() => {
+    if (firstClue) onReviewClue?.(firstId, firstClue);
+    if (secondId !== undefined && secondClue) onReviewClue?.(secondId, secondClue);
+  }, [firstClue, firstId, onReviewClue, secondClue, secondId]);
   const cue = reference ? summaryDifference?.cue ?? runoutClue : 'Check the sleeve or center label for the catalog number.';
   const diffSummary = difference ? `${difference.label} differs, ${difference.values.map(value => concisePressingValue(value, 36)).join(' and ')}.`
     : 'The pressing is still uncertain.';
@@ -623,7 +652,7 @@ function revealPressingEvidence(element: HTMLElement, align: 'start' | 'nearest'
 
 export function PressingCandidates({
   choices, selectedId, onSelect, searchedNumber, savedReleaseId, savedEvidence, savedEvidenceState, selectedEvidence, selectedEvidenceState,
-  disabled, loadDetails, onReadEvidence,
+  disabled, loadDetails, onReadEvidence, onReviewClue,
   preparation, onChangeMedium, morePressingsUrl, savedComparison,
   uncertainAction = 'If you’re unsure, go back without choosing a pressing.',
 }: Props) {
@@ -654,6 +683,11 @@ export function PressingCandidates({
   const focusRunouts = useRef(false);
   const [loadLocally] = useState(createPressingDetailsLoader);
   const [evidence, setEvidence] = useState<Partial<Record<number, EvidenceResult>>>({});
+  const [reviewClues, setReviewClues] = useState<Partial<Record<number, string>>>({});
+  const recordReviewClue = useCallback((id: number, clue: string) => {
+    setReviewClues(current => current[id] === clue ? current : { ...current, [id]: clue });
+    onReviewClue?.(id, clue);
+  }, [onReviewClue]);
   const reportEvidence = useRef(onReadEvidence);
   useEffect(() => { reportEvidence.current = onReadEvidence; }, [onReadEvidence]);
   const recordEvidence = useCallback((releaseId: number, result: EvidenceResult) => {
@@ -716,6 +750,15 @@ export function PressingCandidates({
     ? comparisonChoices.find(choice => choice.releaseId !== rightListing.releaseId) : undefined);
   const canChoosePair = allowPairChoice && leftListing && rightListing;
   const canCompare = !!(leftListing && rightListing);
+
+  const choosePressing = (releaseId: number) => {
+    if (showComparison && leftListing && rightListing && !isExplicitPair) {
+      if (releaseId === leftListing.releaseId || releaseId === rightListing.releaseId) {
+        if (!customPair) setChosenPair({ firstId: leftListing.releaseId, secondId: rightListing.releaseId });
+      } else if (customPair) setChosenPair(undefined);
+    }
+    onSelect(releaseId);
+  };
 
   useLayoutEffect(() => {
     if (!showComparison || !focusComparison.current) return;
@@ -821,10 +864,16 @@ export function PressingCandidates({
     label,
     state: evidenceState(choice),
   });
-  const referenceColumn = leftListing && listingColumn(leftListing, leftListing.releaseId === savedReleaseId ? 'Saved pressing'
-    : isExplicitPair ? 'First listing' : 'Catalog reference');
-  const targetColumn = rightListing && listingColumn(rightListing.releaseId === savedReleaseId && saved ? saved : rightListing,
-    isExplicitPair ? (rightListing.releaseId === savedReleaseId ? 'Saved pressing' : 'Second listing') : targetLabel);
+  const referenceColumnLabel = leftListing?.releaseId === savedReleaseId
+    ? (leftListing?.releaseId === selectedId ? 'Saved pressing selected' : 'Saved pressing')
+    : leftListing?.releaseId === selectedId ? 'Selected pressing' : '';
+  const referenceColumn = leftListing && { ...listingColumn(leftListing, referenceColumnLabel),
+    pairPosition: 'A' as const };
+  const targetColumnLabel = !leftListing || rightListing?.releaseId === selectedId ? targetLabel
+    : rightListing?.releaseId === savedReleaseId ? 'Saved pressing' : '';
+  const targetColumn = rightListing && { ...listingColumn(rightListing.releaseId === savedReleaseId && saved ? saved : rightListing,
+    targetColumnLabel),
+    pairPosition: leftListing ? 'B' as const : undefined };
   const choiceLocation = (releaseId: number) => {
     const index = available.findIndex(choice => choice.releaseId === releaseId);
     if (index >= 0) return { page: Math.floor(index / pageSize), allMedia: false };
@@ -898,7 +947,7 @@ export function PressingCandidates({
           </div>
           {referenceColumn && targetColumn ? (
             <PressingPairEvidence reference={referenceColumn} target={targetColumn} searchedNumber={searchedNumber}
-              loadDetails={loadDetails ?? loadLocally} onReadEvidence={onReadEvidence} onLocate={locateComparedChoice}
+              loadDetails={loadDetails ?? loadLocally} onReadEvidence={onReadEvidence} onReviewClue={recordReviewClue} onLocate={locateComparedChoice}
               canLocate={releaseId => !!choiceLocation(releaseId)} locateContext={locateContext}
               unavailableLocation={releaseId => `Release ${releaseId} is the saved listing.`}
               disabled={disabled} uncertainAction={uncertainAction} announceChanges={isExplicitPair}>
@@ -908,7 +957,8 @@ export function PressingCandidates({
                 onChangeSecond={secondId => setChosenPair({ firstId: leftListing.releaseId, secondId, explicit: true })} />}
             </PressingPairEvidence>
           ) : targetColumn && <PressingPairEvidence target={targetColumn} searchedNumber={searchedNumber}
-            loadDetails={loadDetails ?? loadLocally} onReadEvidence={onReadEvidence} disabled={disabled} uncertainAction={uncertainAction} />}
+            loadDetails={loadDetails ?? loadLocally} onReadEvidence={onReadEvidence} onReviewClue={recordReviewClue}
+            disabled={disabled} uncertainAction={uncertainAction} />}
         </div>}
       </div>
       {selectedOutsideMedia && <button type="button" className="rh-lookup-link -ml-2 text-left" onClick={showSelection}>Show selected pressing in All media</button>}
@@ -928,10 +978,11 @@ export function PressingCandidates({
           const { releaseId } = choice;
           const checked = selectedId === releaseId;
           const isPinned = pinnedIds.includes(releaseId);
-          const isCompared = showComparison && !!leftListing && (leftListing.releaseId === releaseId || rightListing?.releaseId === releaseId);
+          const pairLabel = showComparison && leftListing && (leftListing.releaseId === releaseId ? 'Listing A'
+            : rightListing?.releaseId === releaseId ? 'Listing B' : undefined);
           const roles = [
             checked ? (releaseId === savedReleaseId ? 'Saved pressing selected' : 'Selected pressing') : releaseId === savedReleaseId && 'Your saved pressing',
-            isCompared && 'Compared',
+            pairLabel,
             isPinned && 'Pinned',
           ].filter(Boolean).join(' · ');
           return (
@@ -939,11 +990,12 @@ export function PressingCandidates({
               ? '@min-[30rem]:row-span-2 @min-[30rem]:grid @min-[30rem]:grid-rows-subgrid @min-[30rem]:rounded-lg @min-[30rem]:border @min-[30rem]:border-gray-200' : ''}`}>
               <div className={`grid min-w-0 items-start gap-x-2 ${showRunouts ? '' : 'sm:grid-cols-[minmax(0,1fr)_auto]'}`}>
                 <label className="flex min-h-11 min-w-0 cursor-pointer items-start gap-2 px-2 py-2 text-sm">
-                  <input type="radio" name={name} value={releaseId} checked={checked} onChange={() => onSelect(releaseId)}
+                  <input type="radio" name={name} value={releaseId} checked={checked} onChange={() => choosePressing(releaseId)}
                     className="mt-1 shrink-0 accent-blue-600" />
                   <span className="min-w-0">
                     {roles && <span className="rh-pressing-candidate-role">{roles}</span>}
                     <PressingFacts choice={choice} varying={varying} formats={formats} searchedNumber={searchedNumber} />
+                    {reviewClues[releaseId] && <span className="rh-pressing-review-clue block">{reviewClues[releaseId]}</span>}
                     {choice.catalogNumberMatch === 'unverified' && <span className="block text-gray-600">Check the number on the listing.</span>}
                   </span>
                 </label>
@@ -1022,7 +1074,7 @@ export function PressingCandidates({
                 <div className="flex flex-wrap gap-x-1">
                   <button type="button" className="rh-lookup-link -ml-2 text-left aria-disabled:opacity-60" aria-disabled={checked || outsideMedia}
                     aria-label={`${checked ? 'Selected pressing' : 'Select pressing'} · ${candidateLabel(choice, searchedNumber, formats)}`}
-                    onClick={() => { if (!checked && !outsideMedia) onSelect(releaseId); }}>
+                    onClick={() => { if (!checked && !outsideMedia) choosePressing(releaseId); }}>
                     {checked ? 'Selected pressing' : 'Select pressing'}
                   </button>
                   <button type="button" className="rh-lookup-link" aria-label={`Unpin pressing · ${candidateLabel(choice, searchedNumber, formats)}`}

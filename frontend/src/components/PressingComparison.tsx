@@ -184,6 +184,7 @@ export function PressingComparison({
   const [selectedId, setSelectedId] = useState<number>();
   const [candidateId, setCandidateId] = useState<number>();
   const [candidateEvidence, setCandidateEvidence] = useState<Partial<Record<number, PressingDetails>>>({});
+  const [reviewClues, setReviewClues] = useState<Partial<Record<number, string>>>({});
   const [openingId, setOpeningId] = useState<number>();
   const [failedId, setFailedId] = useState<number>();
   const [removedCopies, setRemovedCopies] = useState<SavedTitleMatch[]>([]);
@@ -250,6 +251,9 @@ export function PressingComparison({
   const keepLabel = savedRelease ? 'Keep current pressing' : 'Leave pressing unconfirmed';
   const recordCandidateEvidence = useCallback((releaseId: number, pressing: PressingDetails) => {
     setCandidateEvidence(current => ({ ...current, [releaseId]: pressing }));
+  }, []);
+  const recordReviewClue = useCallback((id: number, clue: string) => {
+    setReviewClues(current => current[id] === clue ? current : { ...current, [id]: clue });
   }, []);
 
   useLayoutEffect(() => {
@@ -571,7 +575,7 @@ export function PressingComparison({
                 selectedEvidenceState={lookupRelease && !lookupDetails ? 'pending' : lookupDetails?.status === 'failed' ? 'unavailable' : undefined}
                 disabled={busy || lookupPending} preparation={preparation} onChangeMedium={() => setSaveSelection(undefined)}
                 uncertainAction={offerKeepPressing ? (savedRelease ? 'If you’re unsure, keep the current pressing.' : 'If you’re unsure, leave the pressing unconfirmed.') : undefined}
-                loadDetails={loadPressingDetails} onReadEvidence={recordCandidateEvidence}
+                loadDetails={loadPressingDetails} onReadEvidence={recordCandidateEvidence} onReviewClue={recordReviewClue}
                 morePressingsUrl={morePressingsUrl}
                 savedComparison={savedComparison} />
             </div>}
@@ -608,7 +612,8 @@ export function PressingComparison({
                       ? `${selected.title} in ${selectedShelf}` : savedCopyLabel(selected)}?
                   </p>
                   {selectedEvidence && <PressingSelectionSummary compact id={selectionSummaryId} searchedNumber={searchedNumber}
-                    formats={candidates.map(choice => choice.pressing?.format ?? '')} choice={selectedEvidence} />}
+                    formats={candidates.map(choice => choice.pressing?.format ?? '')} choice={selectedEvidence}
+                    clue={reviewClues[selectedEvidence.releaseId]} />}
                   <p className="text-xs text-gray-600">{savedRelease && availableCopies.length === 1
                     ? `This replaces Discogs release ${savedRelease} with the selected release.`
                     : 'This links the exact Discogs release to your saved entry.'}</p>
@@ -629,7 +634,7 @@ export function PressingComparison({
               ) : (
                 <>
                   {selectedEvidence && <PressingSelectionSummary identityOnly id={selectionSummaryId} searchedNumber={searchedNumber}
-                    choice={selectedEvidence} />}
+                    choice={selectedEvidence} clue={reviewClues[selectedEvidence.releaseId]} />}
                   {selectionOutsideMedia && <p role="status" className="text-xs text-gray-600">The selected pressing is outside the {medium} filter. Show it in All media or choose another pressing.</p>}
                   {alreadySaved && !savedReleaseChanged && <p className="text-sm text-gray-600">This pressing is already saved.</p>}
                   <div className="rh-pressing-review__actions">
