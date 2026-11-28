@@ -2,15 +2,15 @@ import { createElement } from 'react';
 import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { analyzeImage, addAlbum } = vi.hoisted(() => ({
-  analyzeImage: vi.fn(), addAlbum: vi.fn(),
+const { analyzeImage, addAlbum, getPressingDetails } = vi.hoisted(() => ({
+  analyzeImage: vi.fn(), addAlbum: vi.fn(), getPressingDetails: vi.fn(),
 }));
 vi.mock('react-hot-toast', () => ({
   toast: Object.assign(vi.fn(), { loading: vi.fn(), success: vi.fn(), error: vi.fn() }),
 }));
 vi.mock('../src/services/api', async importOriginal => ({
   ...await importOriginal<typeof import('../src/services/api')>(),
-  default: { analyzeImage, addAlbum },
+  default: { analyzeImage, addAlbum, getPressingDetails },
 }));
 import { ImageUploader } from '../src/components/ImageUploader';
 import type { SavePressing } from '../src/components/PressingComparison';
@@ -27,6 +27,7 @@ const savedAlbum = { id: 23, title: 'Dummy', artist_name: 'Portishead', status: 
 
 beforeEach(() => {
   vi.resetAllMocks();
+  getPressingDetails.mockResolvedValue({ pressing: null });
   props.onMoveSaved.mockResolvedValue(true);
   vi.stubGlobal('FileReader', class {
     result = 'data:application/octet-stream;base64,example';

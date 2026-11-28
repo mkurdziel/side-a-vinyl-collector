@@ -378,6 +378,62 @@ describe('pressing comparison evidence', () => {
     },
   );
 
+  it('blocks replacement while either release is loading and retries only the unavailable evidence', async () => {
+    const saved = { ...album, discogs_id: 420 };
+    const current = Promise.withResolvers<{ pressing: PressingDetails | null }>();
+    const proposed = Promise.withResolvers<{ pressing: PressingDetails | null }>();
+    const retry = Promise.withResolvers<{ pressing: PressingDetails | null }>();
+    getPressingDetails.mockReturnValueOnce(current.promise).mockReturnValueOnce(proposed.promise).mockReturnValueOnce(retry.promise);
+    const onSavePressing = vi.fn().mockResolvedValue({ album: { ...saved, discogs_id: 430 }, undoToken: 'receipt' });
+    await act(async () => { renderer = create(createComparison([saved], { lookupChoices: [alternate], onSavePressing })); });
+    await act(async () => choose(430));
+    await act(async () => button('Use this pressing').props.onClick());
+    const actions = renderer!.root.findByProps({ 'aria-label': 'Pressing actions' });
+    const prompt = () => actions.findByProps({ role: 'group' });
+    expect(button('Confirm pressing').props.disabled).toBe(true);
+    expect(textOf(prompt())).toContain('Checking Discogs evidence…');
+    await act(async () => button('Confirm pressing').props.onClick());
+    await act(async () => proposed.reject(new Error('Offline')));
+    expect(button('Confirm pressing').props.disabled).toBe(true);
+    expect(button('Replace without full evidence')).toBeUndefined();
+    expect(textOf(prompt())).toContain('Discogs evidence unavailable');
+    expect(onSavePressing).not.toHaveBeenCalled();
+
+    await act(async () => current.resolve({ pressing: { matrixRunouts: [{ value: 'CURRENT-A', description: 'Side A' }] } }));
+    expect(button('Confirm pressing')).toBeUndefined();
+    expect(button('Replace without full evidence').props.disabled).toBe(false);
+    expect(textOf(prompt())).toContain('Some Discogs evidence couldn’t load.');
+    expect(textOf(prompt())).not.toContain('No confirmed physical difference');
+    await act(async () => prompt().findByProps({ 'aria-label': 'Retry Discogs evidence for proposed pressing' }).props.onClick());
+    expect(getPressingDetails.mock.calls.map(([id]) => id)).toEqual([420, 430, 430]);
+    expect(button('Confirm pressing').props.disabled).toBe(true);
+    await act(async () => retry.resolve({ pressing: { matrixRunouts: [{ value: 'NEW-A', description: 'Runout A' }] } }));
+    expect(button('Confirm pressing').props.disabled).toBe(false);
+    expect(textOf(prompt())).toContain('Runout · Side A · NEW-A');
+    await act(async () => button('Confirm pressing').props.onClick());
+    expect(onSavePressing).toHaveBeenCalledExactlyOnceWith(saved, 430);
+  });
+
+  it('requires an explicit save choice when Discogs fails and allows leaving the current pressing', async () => {
+    const saved = { ...album, discogs_id: 420 };
+    getPressingDetails.mockRejectedValue(new Error('Offline'));
+    const onSavePressing = vi.fn().mockResolvedValue({ album: { ...saved, discogs_id: 430 }, undoToken: 'receipt' });
+    const openConfirmation = async () => act(async () => button('Use this pressing').props.onClick());
+    await act(async () => { renderer = create(createComparison([saved], { lookupChoices: [alternate], onSavePressing })); });
+    await act(async () => choose(430));
+    await openConfirmation();
+    const actions = renderer!.root.findByProps({ 'aria-label': 'Pressing actions' });
+    const prompt = () => actions.findByProps({ role: 'group' });
+    expect(prompt().findAllByType('button').filter(control => control.props['aria-label']?.startsWith('Retry Discogs evidence'))).toHaveLength(2);
+    expect(button('Confirm pressing')).toBeUndefined();
+    expect(textOf(prompt())).not.toContain('No confirmed physical difference');
+    await act(async () => button('Cancel').props.onClick());
+    expect(onSavePressing).not.toHaveBeenCalled();
+    await openConfirmation();
+    await act(async () => button('Replace without full evidence').props.onClick());
+    expect(onSavePressing).toHaveBeenCalledExactlyOnceWith(saved, 430);
+  });
+
   it('omits saving for an already matched release and drops confirmation when the copy changes', async () => {
     getPressingDetails.mockResolvedValue({ pressing: null });
     const saved = { ...album, discogs_id: 410 };

@@ -113,7 +113,7 @@ function evidenceDiffers(key: PressingField, lookupValue?: string, savedValue?: 
 
 async function fetchReleaseDetails(releaseId: number, signal: AbortSignal, loadDetails: ReturnType<typeof createPressingDetailsLoader>): Promise<ReleaseDetails> {
   try {
-    const { pressing } = await loadDetails(releaseId, signal);
+    const { pressing } = await loadDetails(releaseId, AbortSignal.any([signal, AbortSignal.timeout(20_000)]));
     return pressing && (pressing.matrixRunouts?.length || pressingFields.some(([key]) => fieldValue(pressing, key)))
       ? { status: 'available', pressing } : { status: 'missing' };
   } catch {
@@ -149,7 +149,8 @@ function ReplacementClue({ title, releaseId, label, value, description, hasMarks
   busy: boolean;
   onRetry: (id: number) => void;
 }) {
-  const status = useRef<HTMLParagraphElement>(null);
+  const message = !details ? 'Checking Discogs…' : details.status === 'failed' ? 'Discogs evidence unavailable'
+    : !hasMarks ? 'No runouts listed' : undefined;
   return <div className="min-w-0 [overflow-wrap:anywhere]">
     <dt className="font-semibold text-gray-900">{title}</dt>
     <dd className="mt-0.5">
@@ -158,15 +159,10 @@ function ReplacementClue({ title, releaseId, label, value, description, hasMarks
         {description && label?.toLowerCase() !== `runout · ${description.toLowerCase()}` &&
           <span className="block font-normal text-gray-600">{description}</span>}
       </p>}
-      {!hasMarks && <>
-        <p ref={status} tabIndex={-1} role="status" className="text-gray-600">{!details ? 'Checking runouts…'
-          : details.status === 'failed' ? 'Runouts unavailable' : 'No runouts listed'}</p>
-        {details?.status === 'failed' && <button type="button" className="rh-lookup-link -ml-2 text-left" disabled={busy}
-          aria-label={`Retry runouts for ${title.toLowerCase()}`} onClick={() => {
-            status.current?.focus({ preventScroll: true });
-            onRetry(releaseId);
-          }}>Retry runouts</button>}
-      </>}
+      {message && <p className="text-gray-600">{message}</p>}
+      {details?.status === 'failed' && <button type="button" className="rh-lookup-link -ml-2 text-left" disabled={busy}
+        aria-label={`Retry Discogs evidence for ${title.toLowerCase()}`}
+        onClick={() => onRetry(releaseId)}>Retry Discogs</button>}
     </dd>
   </div>;
 }
@@ -213,6 +209,7 @@ export function PressingComparison({
   const copySelectId = useId();
   const savePromptId = useId();
   const selectionSummaryId = useId();
+  const evidenceStatusId = useId();
   const saveErrorId = useId();
   const undoDeadlineId = useId();
   const removalId = useId();
@@ -272,11 +269,18 @@ export function PressingComparison({
   const lookupRelease = previewCandidate?.releaseId;
   const lookupSource = activeLookup?.source ?? discogsReleaseSource(lookupRelease);
   const savedRelease = savedSource?.kind === 'pressing' ? selected?.discogs_id ?? undefined : undefined;
+  const lookupDetails = lookupRelease ? details[lookupRelease] : undefined;
+  const savedDetails = savedRelease ? details[savedRelease] : undefined;
+  const evidencePending = (!!lookupRelease && !lookupDetails) || (!!savedRelease && !savedDetails);
+  const evidenceFailed = lookupDetails?.status === 'failed' || savedDetails?.status === 'failed';
   const currentSelection = saveSelection && saveSelection.copyId === selected?.id &&
     saveSelection.releaseId === lookupRelease ? saveSelection : undefined;
   const sameSavedRelease = currentSelection?.previousRelease === selected?.discogs_id;
   const saveStatus = sameSavedRelease || currentSelection?.status === 'saving' ? currentSelection?.status : undefined;
   const savedReleaseChanged = !sameSavedRelease && currentSelection?.status === 'failed';
+  const reviewSelection = saveStatus === 'failed' && !!currentSelection?.changeSelection;
+  const confirmWaiting = evidencePending && !reviewSelection && saveStatus !== 'saving';
+  const continueWithoutEvidence = !evidencePending && evidenceFailed && !reviewSelection && saveStatus !== 'saving';
   const busy = saveSelection?.status === 'saving' || undoing || openingId !== undefined;
   const alreadySaved = !!lookupRelease && selected?.discogs_id === lookupRelease;
   const currentReceipt = receipt?.album.id === selected?.id ? receipt : undefined;
@@ -350,6 +354,11 @@ export function PressingComparison({
   const retryDetails = (releaseId: number) => {
     setDetails(current => ({ ...current, [releaseId]: undefined }));
   };
+  const retryConfirmationDetails = (releaseId: number) => {
+    if (saving.current || busy) return;
+    savePrompt.current?.focus();
+    retryDetails(releaseId);
+  };
 
   const inspect = async (copy: SavedTitleMatch, opener: HTMLButtonElement) => {
     if (!onOpenSaved || openingId !== undefined || saving.current) return;
@@ -382,7 +391,7 @@ export function PressingComparison({
     setSavedChanges(current => ({ ...current, [updated.id]: { previousRelease, updated } }));
   };
 
-  const save = async () => {
+  const save = async (acceptIncompleteEvidence = false) => {
     if (!selected || !candidate || !onSavePressing || !saveSelection || !saveStatus || busy || alreadySaved || saving.current || lookupPending || selectionOutsideMedia) return;
     if (saveSelection.changeSelection) {
       const choices = candidateRegion.current;
@@ -394,6 +403,7 @@ export function PressingComparison({
       } else cancelSave();
       return;
     }
+    if (evidencePending || evidenceFailed !== acceptIncompleteEvidence) return;
     const previousRelease = matches.find(copy => copy.id === selected.id)?.discogs_id;
     saving.current = true;
     setSaveSelection({ ...saveSelection, status: 'saving' });
@@ -441,8 +451,6 @@ export function PressingComparison({
     }
   };
 
-  const lookupDetails = lookupRelease ? details[lookupRelease] : undefined;
-  const savedDetails = savedRelease ? details[savedRelease] : undefined;
   const lookupPressing = availableDetails(lookupDetails);
   const savedPressing = availableDetails(savedDetails);
   const lookupRecord = [title, catalogArtist].filter(Boolean).join(' by ');
@@ -476,8 +484,10 @@ export function PressingComparison({
   const replacementNote = matchingRunouts ? undefined
     : differingField ? differingField.label === 'Catalog number' && sharedNumber
       ? `Both listings match ${sharedNumber}. Check whether your copy also shows the additional number.` : undefined
-    : !savedDetails || !lookupDetails ? 'Checking for a comparable physical clue…'
-      : 'No confirmed physical difference. Check your copy before replacing.';
+    : !evidencePending && !evidenceFailed ? 'No confirmed physical difference. Check your copy before replacing.' : undefined;
+  const evidenceStatus = evidencePending ? 'Checking Discogs evidence…'
+    : evidenceFailed ? 'Retry or continue after checking your copy.' : undefined;
+  const incompleteAction = savedRelease ? 'Replace without full evidence' : 'Save without full evidence';
   const runoutKeys = (markings: MatrixRunout[]) => [...new Set(markings.map(marking => marking.value.trim().toLowerCase()))].sort().join('\n');
   const runoutsDiffer = lookupRunouts.length && savedRunouts.length && runoutKeys(lookupRunouts) !== runoutKeys(savedRunouts);
   const runoutRow = lookupRunouts.length || savedRunouts.length ? [{
@@ -652,49 +662,61 @@ export function PressingComparison({
             </div>
           </div>
           {offerKeepPressing && selected && (
-            <section className={`rh-pressing-review__footer grid gap-2 px-4 py-2 sm:px-6${saveStatus && savedRelease ? ' rh-pressing-review__footer--replacement' : ''}`}
+            <section className={`rh-pressing-review__footer grid gap-2 px-4 py-2 sm:px-6${saveStatus ? ' rh-pressing-review__footer--confirmation' : ''}`}
               aria-label="Pressing actions">
               {savedReleaseChanged && <p ref={changedNotice} tabIndex={-1} role="status" className="text-sm text-gray-600">
                 {alreadySaved ? 'The saved copy was updated and now matches this pressing.' : 'The saved pressing changed. Open the listing evidence before confirming again.'}
               </p>}
               {morePressingsUrl && candidate && <p id={sampleNoticeId} className="text-xs text-gray-600">Only part of the Discogs results are shown.</p>}
               {saveStatus && candidate ? (
-                <div className="grid gap-2" role="group" aria-labelledby={savePromptId}>
-                  <p id={savePromptId} ref={savePrompt} tabIndex={-1} className="text-sm font-medium">
-                    {savedRelease ? 'Replace the pressing for' : 'Save a pressing for'} {availableCopies.length === 1
-                      ? `${selected.title} in ${selectedShelf}` : savedCopyLabel(selected)}?
+                <div className="rh-pressing-review__confirmation flex min-h-0 flex-col gap-2" role="group" aria-labelledby={savePromptId}>
+                  <div className="rh-pressing-review__confirmation-evidence grid min-h-0 content-start gap-2"
+                    role="region" aria-label="Evidence for this confirmation" tabIndex={0}>
+                    <p id={savePromptId} ref={savePrompt} tabIndex={-1} className="text-sm font-medium">
+                      {savedRelease ? 'Replace the pressing for' : 'Save a pressing for'} {availableCopies.length === 1
+                        ? `${selected.title} in ${selectedShelf}` : savedCopyLabel(selected)}?
+                    </p>
+                    {savedRelease && lookupRelease ? <div id={selectionSummaryId} className="grid gap-2 border-y border-gray-200 py-2 text-xs">
+                      <dl className="grid grid-cols-2 gap-3">
+                        <ReplacementClue title="Current saved pressing" releaseId={savedRelease}
+                          label={matchingRunouts?.label ?? replacementField?.label}
+                          value={matchingRunouts?.current.value ?? replacementField?.savedValue}
+                          description={matchingRunouts?.current.description} hasMarks={savedRunouts.some(mark => !!mark.value.trim())}
+                          details={savedDetails} busy={busy} onRetry={retryConfirmationDetails} />
+                        <ReplacementClue title="Proposed pressing" releaseId={lookupRelease}
+                          label={matchingRunouts?.label ?? replacementField?.label}
+                          value={matchingRunouts?.proposed.value ?? replacementField?.lookupValue}
+                          description={matchingRunouts?.proposed.description} hasMarks={lookupRunouts.some(mark => !!mark.value.trim())}
+                          details={lookupDetails} busy={busy} onRetry={retryConfirmationDetails} />
+                      </dl>
+                      {replacementNote && <p className="text-gray-600">{replacementNote}</p>}
+                    </div> : <>
+                      {selectedEvidence && <PressingSelectionSummary compact id={selectionSummaryId} searchedNumber={searchedNumber}
+                        formats={candidates.map(choice => choice.pressing?.format ?? '')} choice={selectedEvidence}
+                        clue={reviewClues[selectedEvidence.releaseId]} />}
+                      {lookupRelease && lookupDetails?.status === 'failed' && <button type="button" className="rh-lookup-link justify-self-start"
+                        disabled={busy} aria-label="Retry Discogs evidence for proposed pressing"
+                        onClick={() => retryConfirmationDetails(lookupRelease)}>Retry Discogs</button>}
+                      <p className="text-xs text-gray-600">This links the exact Discogs release to your saved entry.</p>
+                    </>}
+                  </div>
+                  <p id={evidenceStatusId} role="status" className={evidenceStatus ? 'shrink-0 text-xs text-gray-600' : 'sr-only'}>
+                    {!evidencePending && evidenceFailed && <span className={savedRelease ? 'sr-only' : undefined}>Some Discogs evidence couldn’t load. </span>}
+                    {evidenceStatus ?? 'Discogs evidence check complete.'}
                   </p>
-                  {savedRelease && lookupRelease ? <div id={selectionSummaryId} className="grid gap-2 border-y border-gray-200 py-2 text-xs">
-                    <dl className="grid grid-cols-2 gap-3">
-                      <ReplacementClue title="Current saved pressing" releaseId={savedRelease}
-                        label={matchingRunouts?.label ?? replacementField?.label}
-                        value={matchingRunouts?.current.value ?? replacementField?.savedValue}
-                        description={matchingRunouts?.current.description} hasMarks={savedRunouts.some(mark => !!mark.value.trim())}
-                        details={savedDetails} busy={busy} onRetry={retryDetails} />
-                      <ReplacementClue title="Proposed pressing" releaseId={lookupRelease}
-                        label={matchingRunouts?.label ?? replacementField?.label}
-                        value={matchingRunouts?.proposed.value ?? replacementField?.lookupValue}
-                        description={matchingRunouts?.proposed.description} hasMarks={lookupRunouts.some(mark => !!mark.value.trim())}
-                        details={lookupDetails} busy={busy} onRetry={retryDetails} />
-                    </dl>
-                    {replacementNote && <p role="status" className="text-gray-600">{replacementNote}</p>}
-                  </div> : <>
-                    {selectedEvidence && <PressingSelectionSummary compact id={selectionSummaryId} searchedNumber={searchedNumber}
-                      formats={candidates.map(choice => choice.pressing?.format ?? '')} choice={selectedEvidence}
-                      clue={reviewClues[selectedEvidence.releaseId]} />}
-                    <p className="text-xs text-gray-600">This links the exact Discogs release to your saved entry.</p>
-                  </>}
                   {saveStatus === 'failed' && <p id={saveErrorId} role="alert" className="text-sm text-red-600">{saveSelection?.message}</p>}
-                  <div className="rh-pressing-review__actions">
+                  <div className="rh-pressing-review__actions shrink-0">
                     <button type="button" className="rh-lookup-link" aria-disabled={busy} onClick={cancelSave}>Cancel</button>
                     {keepPressing}
-                    <button ref={confirmSave} type="button" className="rh-primary-action px-3 text-sm font-semibold"
-                      aria-disabled={busy} aria-busy={saveStatus === 'saving'}
-                      aria-describedby={[saveStatus === 'failed' && saveErrorId, selectionSummaryId,
+                    <button ref={confirmSave} type="button"
+                      className={continueWithoutEvidence ? 'rh-lookup-link' : 'rh-primary-action px-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-60'}
+                      disabled={confirmWaiting} aria-disabled={busy || confirmWaiting} aria-busy={saveStatus === 'saving'}
+                      aria-describedby={[saveStatus === 'failed' && saveErrorId, selectionSummaryId, evidenceStatus && evidenceStatusId,
                         morePressingsUrl && sampleNoticeId].filter(Boolean).join(' ')}
-                      onClick={() => void save()}>
-                      {saveStatus === 'saving' ? 'Saving pressing…' : saveStatus === 'failed'
-                        ? (saveSelection?.changeSelection ? 'Review selection' : 'Retry saving pressing') : 'Confirm pressing'}
+                      onClick={() => void save(continueWithoutEvidence)}>
+                      {saveStatus === 'saving' ? 'Saving pressing…' : reviewSelection ? 'Review selection'
+                        : continueWithoutEvidence ? incompleteAction
+                          : saveStatus === 'failed' ? 'Retry saving pressing' : 'Confirm pressing'}
                     </button>
                   </div>
                 </div>
