@@ -228,7 +228,7 @@ interface PreviewColumn {
   state?: EvidenceState;
 }
 
-export function PressingPreview({ reference, target, searchedNumber, showAll = false, physicalOnly, includeListedFormat = false, runoutRow, runoutFirst }: {
+export function PressingPreview({ reference, target, searchedNumber, showAll = false, physicalOnly, includeListedFormat = false, runoutRow, runoutFirst, renderAction }: {
   reference?: PreviewColumn;
   target: PreviewColumn;
   searchedNumber?: string;
@@ -237,6 +237,7 @@ export function PressingPreview({ reference, target, searchedNumber, showAll = f
   includeListedFormat?: boolean;
   runoutRow?: ReactNode;
   runoutFirst?: boolean;
+  renderAction?: (column: PreviewColumn) => ReactNode;
 }) {
   const columns = reference ? [reference, target] : [target];
   const facts = comparisonRows(columns[0].choice, columns[1]?.choice, searchedNumber, showAll, includeListedFormat);
@@ -278,6 +279,9 @@ export function PressingPreview({ reference, target, searchedNumber, showAll = f
         {value || (columns[index].state === 'pending' ? 'Checking…' : columns[index].state === 'unavailable' ? 'Unavailable' : 'Unlisted')}
       </td>)}
     </tr>)}{!runoutFirst && runoutRow}</tbody>
+    {renderAction && <tfoot><tr><th scope="row">Selection</th>
+      {columns.map(column => <td key={column.choice.releaseId}>{renderAction(column)}</td>)}
+    </tr></tfoot>}
   </table>;
 }
 
@@ -520,7 +524,7 @@ function CandidateRunout({ choice, result, onRetry, disabled, inTable, highlight
   );
 }
 
-export function PressingPairEvidence({ reference, target, searchedNumber, loadDetails, onReadEvidence, onReviewClue, onLocate, canLocate, locateContext, unavailableLocation,
+export function PressingPairEvidence({ reference, target, searchedNumber, loadDetails, onReadEvidence, onReviewClue, onLocate, canLocate, locateContext, unavailableLocation, renderAction,
   disabled, uncertainAction, announceChanges, children }: {
   reference?: PreviewColumn;
   target: PreviewColumn;
@@ -532,6 +536,7 @@ export function PressingPairEvidence({ reference, target, searchedNumber, loadDe
   canLocate?: (releaseId: number) => boolean;
   locateContext?: (releaseId: number) => string | undefined;
   unavailableLocation?: (releaseId: number) => string;
+  renderAction?: (column: PreviewColumn) => ReactNode;
   disabled?: boolean;
   uncertainAction?: string;
   announceChanges?: boolean;
@@ -622,7 +627,7 @@ export function PressingPairEvidence({ reference, target, searchedNumber, loadDe
       Both listings match {difference.sharedNumber}. Check whether your copy also shows the additional number.
     </p>}
     <PressingPreview reference={reference && preview[0]} target={reference ? preview[1] : preview[0]} searchedNumber={searchedNumber}
-      physicalOnly={!!reference} runoutFirst={!!runoutPair} runoutRow={runoutsOpen ? <tr id={runoutId}
+      renderAction={renderAction} physicalOnly={!!reference} runoutFirst={!!runoutPair} runoutRow={runoutsOpen ? <tr id={runoutId}
         className={runoutPair ? 'rh-evidence-priority' : undefined}
         aria-label={reference ? 'Runout marks for this pair' : 'Runout marks on this listing'}>
         <th scope="row">{runoutPair?.label ?? 'Runout marks'}{runoutPair && <span className="rh-pressing-difference">Differs</span>}</th>
@@ -933,6 +938,21 @@ export function PressingCandidates({
     if (location.allMedia) return `All media · page ${location.page + 1}`;
     return location.page === page ? undefined : `page ${location.page + 1}`;
   };
+  const selectComparedPressing = ({ choice }: PreviewColumn) => {
+    const { releaseId } = choice;
+    if (releaseId === savedReleaseId) return <span>Your saved pressing</span>;
+    const location = choiceLocation(releaseId);
+    if (!location) return null;
+    const checked = releaseId === selectedId;
+    return <button type="button" className="rh-lookup-link -ml-2 text-left aria-pressed:font-semibold"
+      disabled={disabled} aria-pressed={checked}
+      aria-label={`Select this pressing · Discogs release ${releaseId}${location.allMedia ? ' · show in All media' : ''}`}
+      onClick={() => {
+        if (checked && !location.allMedia) return;
+        if (location.allMedia) changeMedium('');
+        choosePressing(releaseId);
+      }}>{checked ? 'Selected to save' : 'Select this pressing'}</button>;
+  };
   const locateComparedChoice = (releaseId: number) => {
     const location = choiceLocation(releaseId);
     if (!location) return;
@@ -992,10 +1012,13 @@ export function PressingCandidates({
             <button type="button" className="rh-lookup-link" aria-controls={candidatesId}
               onClick={() => returnToChoices()}>{visible.length === 1 ? 'Back to pressing' : 'Back to pressings'}</button>
           </div>
+          {referenceColumn && targetColumn && selection &&
+            selection.releaseId !== referenceColumn.choice.releaseId && selection.releaseId !== targetColumn.choice.releaseId &&
+            <p className="text-xs text-gray-600">Selected to save · Discogs release {selection.releaseId}</p>}
           {referenceColumn && targetColumn ? (
             <PressingPairEvidence reference={referenceColumn} target={targetColumn} searchedNumber={searchedNumber}
               loadDetails={loadDetails ?? loadLocally} onReadEvidence={onReadEvidence} onReviewClue={recordReviewClue} onLocate={locateComparedChoice}
-              canLocate={releaseId => !!choiceLocation(releaseId)} locateContext={locateContext}
+              canLocate={releaseId => !!choiceLocation(releaseId)} locateContext={locateContext} renderAction={selectComparedPressing}
               unavailableLocation={releaseId => `Release ${releaseId} is the saved listing.`}
               disabled={disabled} uncertainAction={uncertainAction} announceChanges={isExplicitPair}>
               {canChoosePair && <PressingPairSelects choices={comparisonChoices} searchedNumber={searchedNumber} savedReleaseId={savedReleaseId}
