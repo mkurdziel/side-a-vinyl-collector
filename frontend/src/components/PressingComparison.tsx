@@ -55,6 +55,7 @@ const pressingFields = [
 type PressingField = typeof pressingFields[number][0];
 type MatrixRunout = NonNullable<PressingDetails['matrixRunouts']>[number];
 type ReleaseDetails = { status: 'available'; pressing: PressingDetails } | { status: 'missing' | 'failed' };
+type EvidenceException = 'unavailable' | 'inconclusive';
 type ReleaseCandidate = LookupPressing & PressingCandidate;
 type SaveSelection = {
   copyId: number;
@@ -113,7 +114,7 @@ function evidenceDiffers(key: PressingField, lookupValue?: string, savedValue?: 
 
 async function fetchReleaseDetails(releaseId: number, signal: AbortSignal, loadDetails: ReturnType<typeof createPressingDetailsLoader>): Promise<ReleaseDetails> {
   try {
-    const { pressing } = await loadDetails(releaseId, AbortSignal.any([signal, AbortSignal.timeout(20_000)]));
+    const { pressing } = await loadDetails(releaseId, signal);
     return pressing && (pressing.matrixRunouts?.length || pressingFields.some(([key]) => fieldValue(pressing, key)))
       ? { status: 'available', pressing } : { status: 'missing' };
   } catch {
@@ -280,7 +281,6 @@ export function PressingComparison({
   const savedReleaseChanged = !sameSavedRelease && currentSelection?.status === 'failed';
   const reviewSelection = saveStatus === 'failed' && !!currentSelection?.changeSelection;
   const confirmWaiting = evidencePending && !reviewSelection && saveStatus !== 'saving';
-  const continueWithoutEvidence = !evidencePending && evidenceFailed && !reviewSelection && saveStatus !== 'saving';
   const busy = saveSelection?.status === 'saving' || undoing || openingId !== undefined;
   const alreadySaved = !!lookupRelease && selected?.discogs_id === lookupRelease;
   const currentReceipt = receipt?.album.id === selected?.id ? receipt : undefined;
@@ -391,7 +391,7 @@ export function PressingComparison({
     setSavedChanges(current => ({ ...current, [updated.id]: { previousRelease, updated } }));
   };
 
-  const save = async (acceptIncompleteEvidence = false) => {
+  const save = async (exception?: EvidenceException) => {
     if (!selected || !candidate || !onSavePressing || !saveSelection || !saveStatus || busy || alreadySaved || saving.current || lookupPending || selectionOutsideMedia) return;
     if (saveSelection.changeSelection) {
       const choices = candidateRegion.current;
@@ -403,7 +403,7 @@ export function PressingComparison({
       } else cancelSave();
       return;
     }
-    if (evidencePending || evidenceFailed !== acceptIncompleteEvidence) return;
+    if (evidencePending || exception !== evidenceException) return;
     const previousRelease = matches.find(copy => copy.id === selected.id)?.discogs_id;
     saving.current = true;
     setSaveSelection({ ...saveSelection, status: 'saving' });
@@ -481,13 +481,16 @@ export function PressingComparison({
   const differingField = physicalFields.find(row => row.priority === 0 && (row.label !== 'Catalog number' || !sharedNumber))
     ?? physicalFields.find(row => row.priority === 0);
   const replacementField = differingField ?? physicalFields[0];
-  const replacementNote = matchingRunouts ? undefined
-    : differingField ? differingField.label === 'Catalog number' && sharedNumber
-      ? `Both listings match ${sharedNumber}. Check whether your copy also shows the additional number.` : undefined
-    : !evidencePending && !evidenceFailed ? 'No confirmed physical difference. Check your copy before replacing.' : undefined;
+  const replacementNote = !matchingRunouts && differingField?.label === 'Catalog number' && sharedNumber
+    ? `Both listings match ${sharedNumber}. Check whether your copy also shows the additional number.` : undefined;
+  const evidenceException: EvidenceException | undefined = evidencePending ? undefined
+    : evidenceFailed ? 'unavailable' : savedRelease && !matchingRunouts && !differingField ? 'inconclusive' : undefined;
+  const exceptionalAction = !reviewSelection && saveStatus !== 'saving' ? evidenceException : undefined;
   const evidenceStatus = evidencePending ? 'Checking Discogs evidence…'
-    : evidenceFailed ? 'Retry or continue after checking your copy.' : undefined;
-  const incompleteAction = savedRelease ? 'Replace without full evidence' : 'Save without full evidence';
+    : evidenceException === 'unavailable' ? 'Retry or continue after checking your copy.'
+      : evidenceException === 'inconclusive' ? 'Discogs lists no physical clue that distinguishes these pressings.' : undefined;
+  const incompleteAction = exceptionalAction === 'inconclusive' ? 'Replace without a distinguishing clue'
+    : savedRelease ? 'Replace without full evidence' : 'Save without full evidence';
   const runoutKeys = (markings: MatrixRunout[]) => [...new Set(markings.map(marking => marking.value.trim().toLowerCase()))].sort().join('\n');
   const runoutsDiffer = lookupRunouts.length && savedRunouts.length && runoutKeys(lookupRunouts) !== runoutKeys(savedRunouts);
   const runoutRow = lookupRunouts.length || savedRunouts.length ? [{
@@ -500,7 +503,9 @@ export function PressingComparison({
   const lookupHasGaps = evidence.some(row => !row.lookupValue);
   const savedHasGaps = evidence.some(row => !row.savedValue);
   const keepPressing = (
-    <button type="button" className="rh-lookup-link" aria-disabled={busy} onClick={() => { if (!busy) close(); }}>
+    <button type="button" className={saveStatus && exceptionalAction === 'inconclusive'
+      ? 'rh-primary-action px-3 text-sm font-semibold' : 'rh-lookup-link'}
+      aria-disabled={busy} onClick={() => { if (!busy) close(); }}>
       {keepLabel}
     </button>
   );
@@ -709,13 +714,13 @@ export function PressingComparison({
                     <button type="button" className="rh-lookup-link" aria-disabled={busy} onClick={cancelSave}>Cancel</button>
                     {keepPressing}
                     <button ref={confirmSave} type="button"
-                      className={continueWithoutEvidence ? 'rh-lookup-link' : 'rh-primary-action px-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-60'}
+                      className={exceptionalAction ? 'rh-lookup-link' : 'rh-primary-action px-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-60'}
                       disabled={confirmWaiting} aria-disabled={busy || confirmWaiting} aria-busy={saveStatus === 'saving'}
                       aria-describedby={[saveStatus === 'failed' && saveErrorId, selectionSummaryId, evidenceStatus && evidenceStatusId,
                         morePressingsUrl && sampleNoticeId].filter(Boolean).join(' ')}
-                      onClick={() => void save(continueWithoutEvidence)}>
+                      onClick={() => void save(exceptionalAction)}>
                       {saveStatus === 'saving' ? 'Saving pressing…' : reviewSelection ? 'Review selection'
-                        : continueWithoutEvidence ? incompleteAction
+                        : exceptionalAction ? incompleteAction
                           : saveStatus === 'failed' ? 'Retry saving pressing' : 'Confirm pressing'}
                     </button>
                   </div>

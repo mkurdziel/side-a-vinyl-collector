@@ -46,7 +46,7 @@ async function mount(element: ReturnType<typeof createElement>) {
 
 beforeEach(() => {
   vi.resetAllMocks();
-  getPressingDetails.mockResolvedValue({ pressing: null });
+  getPressingDetails.mockResolvedValue({ pressing: { label: 'Discogs label' } });
   quagga.init.mockImplementation((_config, callback) => callback(null));
   quagga.stop.mockResolvedValue(undefined);
   quagga.CameraAccess.enumerateVideoDevices.mockResolvedValue([]);

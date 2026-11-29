@@ -978,6 +978,7 @@ describe('library and catalog search', () => {
   });
 
   it('paginates all fetched editions for an exact number and saves only the chosen pressing', async () => {
+    getPressingDetails.mockResolvedValue({ pressing: { catalogNumber: 'ABC-123' } });
     const choices = Array.from({ length: 9 }, (_, index) => {
       const id = 101 + index;
       return { ...catalog, id, discogsId: id, discogsListing: 'release' as const, ...(index > 0 && { year: 2020 }),

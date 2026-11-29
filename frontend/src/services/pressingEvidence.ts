@@ -199,7 +199,8 @@ export function createPressingDetailsLoader(): LoadPressingDetails {
     let read = pending.get(releaseId);
     if (!read) {
       const controller = new AbortController();
-      const promise = api.getPressingDetails(releaseId, controller.signal);
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]);
+      const promise = api.getPressingDetails(releaseId, signal);
       const started: PendingRead = { controller, promise, listeners: 0 };
       pending.set(releaseId, started);
       read = started;
