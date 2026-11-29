@@ -27,7 +27,7 @@ const savedAlbum = { id: 23, title: 'Dummy', artist_name: 'Portishead', status: 
 
 beforeEach(() => {
   vi.resetAllMocks();
-  getPressingDetails.mockResolvedValue({ pressing: null });
+  getPressingDetails.mockResolvedValue({ pressing: { label: 'Discogs label' } });
   props.onMoveSaved.mockResolvedValue(true);
   vi.stubGlobal('FileReader', class {
     result = 'data:application/octet-stream;base64,example';

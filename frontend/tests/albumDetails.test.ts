@@ -243,10 +243,10 @@ describe('pressing comparison evidence', () => {
     });
     await act(async () => choose(410));
     await act(async () => button('Use this pressing').props.onClick());
-    expect(button('Confirm pressing')).toBeDefined();
+    expect(button('Replace without a distinguishing clue')).toBeDefined();
     await act(async () => button('Compare listings').props.onClick());
     await act(async () => mediaFilter().props.onChange({ target: { value: 'CD' } }));
-    expect(button('Confirm pressing')).toBeUndefined();
+    expect(button('Replace without a distinguishing clue')).toBeUndefined();
     expect(button('Use this pressing')).toBeUndefined();
     expect(textOf(renderer!.root)).toContain('The selected pressing is outside the CD filter.');
     expect(onSavePressing).not.toHaveBeenCalled();
@@ -488,7 +488,7 @@ describe('pressing comparison evidence', () => {
     await act(async () => { renderer = create(render(420)); });
     await act(async () => choose(410));
     await act(async () => button('Use this pressing').props.onClick());
-    await act(async () => button('Confirm pressing').props.onClick());
+    await act(async () => button('Replace without a distinguishing clue').props.onClick());
     await act(async () => {
       renderer!.update(render(440));
       pending.reject(new Error('Saved pressing changed'));
@@ -503,6 +503,26 @@ describe('pressing comparison evidence', () => {
     expect(pair).toContain('Current saved pressingDiscogs 440No runouts listed');
     expect(pair).toContain('Proposed pressingDiscogs 410No runouts listed');
     expect(onSavePressing).toHaveBeenCalledTimes(1);
+  });
+
+  it('prefers keeping the current pressing when the completed check shows identical physical fields', async () => {
+    const saved = { ...album, discogs_id: 420 };
+    const onSavePressing = vi.fn().mockResolvedValue({ album: { ...saved, discogs_id: 430 }, undoToken: 'receipt' });
+    getPressingDetails.mockImplementation(async id => ({ pressing: {
+      catalogNumber: 'SAME-1', format: 'Vinyl · LP', label: 'Same Label', country: id === 420 ? 'US' : 'UK',
+      matrixRunouts: [{ value: 'COMMON-A', description: 'Side A' }],
+    } }));
+    await act(async () => { renderer = create(createComparison([saved], { lookupChoices: [alternate], onSavePressing })); });
+    await act(async () => choose(430));
+    await act(async () => button('Use this pressing').props.onClick());
+    const actions = renderer!.root.findByProps({ 'aria-label': 'Pressing actions' });
+    expect(textOf(actions)).toContain('Discogs lists no physical clue that distinguishes these pressings.');
+    expect(button('Confirm pressing')).toBeUndefined();
+    expect(button('Retry Discogs')).toBeUndefined();
+    expect(button('Keep current pressing').props.className).toContain('rh-primary-action');
+    expect(onSavePressing).not.toHaveBeenCalled();
+    await act(async () => button('Replace without a distinguishing clue').props.onClick());
+    expect(onSavePressing).toHaveBeenCalledExactlyOnceWith(saved, 430);
   });
 
   it.each([
@@ -623,10 +643,46 @@ describe('saving a new catalog pressing', () => {
       .toContain('Discogs lists no runout markings for this release.');
     expect(button('Save album only').props['aria-disabled']).toBe(false);
     await act(async () => candidate.props.onChange());
-    expect(button('Save pressing').props['aria-disabled']).toBe(false);
+    const incomplete = button('Save pressing without a listed clue');
+    expect(incomplete.props.type).toBe('button');
+    expect(textOf(footer)).toContain('Discogs has no physical clue for this release.');
     await act(async () => submit());
+    expect(getPressingDetails).toHaveBeenCalledTimes(2);
+    expect(onSave).not.toHaveBeenCalled();
+    await act(async () => incomplete.props.onClick());
     expect(onSave).toHaveBeenCalledExactlyOnceWith(releases[0]);
     expect(onSaveWithoutPressing).not.toHaveBeenCalled();
+  });
+
+  it('blocks an exact save during lookup, ignores an old choice, and checks the failed release again on retry', async () => {
+    const first = Promise.withResolvers<{ pressing: PressingDetails | null }>();
+    const second = Promise.withResolvers<{ pressing: PressingDetails | null }>();
+    const retry = Promise.withResolvers<{ pressing: PressingDetails | null }>();
+    getPressingDetails.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise).mockReturnValueOnce(retry.promise);
+    const onSave = vi.fn().mockResolvedValue(true);
+    const onSaveWithoutPressing = vi.fn();
+    await act(async () => { renderer = create(createPicker({ onSave, onSaveWithoutPressing })); });
+    const chooseRelease = async (id: number) => act(async () => renderer!.root.findByProps({ type: 'radio', value: id }).props.onChange());
+    const submit = async () => act(async () => renderer!.root.findByType('form').props.onSubmit({ preventDefault: vi.fn() }));
+    await chooseRelease(releases[0].discogsId);
+    expect(button('Save pressing').props.disabled).toBe(true);
+    expect(button('Save album only').props['aria-disabled']).toBe(false);
+    await submit();
+    await chooseRelease(releases[1].discogsId);
+    expect(getPressingDetails.mock.calls[0][1].aborted).toBe(true);
+    await act(async () => first.resolve({ pressing: { label: 'Old choice' } }));
+    expect(button('Save pressing').props.disabled).toBe(true);
+    await act(async () => second.reject(new Error('Offline')));
+    expect(button('Save pressing without full evidence').props.type).toBe('button');
+    await submit();
+    expect(onSave).not.toHaveBeenCalled();
+    await act(async () => button('Retry Discogs evidence').props.onClick());
+    expect(button('Save pressing').props.disabled).toBe(true);
+    await act(async () => retry.resolve({ pressing: { label: 'Checked label' } }));
+    expect(getPressingDetails.mock.calls.map(([id]) => id)).toEqual([releases[0].discogsId, releases[1].discogsId, releases[1].discogsId]);
+    expect(button('Save pressing').props.disabled).toBe(false);
+    await submit();
+    expect(onSave).toHaveBeenCalledExactlyOnceWith(releases[1]);
   });
 
   it('keeps enriched evidence beside Save pressing after the selected candidate leaves the page', async () => {
@@ -707,6 +763,7 @@ describe('saving a new catalog pressing', () => {
   });
 
   it('blocks form submission for a retained selection outside the active media filter', async () => {
+    getPressingDetails.mockResolvedValue({ pressing: { label: 'Checked label' } });
     const choices = releases.map((release, index) => ({
       ...release, pressing: { ...release.pressing, format: index === 1 ? 'CD · Album' : 'Vinyl · LP' },
     }));
