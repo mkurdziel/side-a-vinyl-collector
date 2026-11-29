@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { usePressingPreparation } from '../hooks/usePressingPreparation';
 import { ApiError, type DiscogsAlbum, type PressingDetails, type SavedTitleMatch } from '../services/api';
-import { catalogNumberKey, catalogNumberListKey, createPressingDetailsLoader, differingSameSideRunouts, distinguishingPressingClue, matchesPressingMedium, pressingFormatFacts, sharedCatalogNumber, withPressingEvidence } from '../services/pressingEvidence';
+import { catalogNumberKey, catalogNumberListKey, createPressingDetailsLoader, differingSameSideRunouts, distinguishingPressingClue, matchesPressingMedium, physicalPressingLabels, pressingFormatFacts, pressingLabelsDiffer, sharedCatalogNumber, withPressingEvidence } from '../services/pressingEvidence';
 import { formatUndoDeadline } from '../services/undoDeadline';
 import { discogsPressingSearch, discogsReleaseSource, savedCatalogSource, savedCopyContext, savedCopyLabel, type CatalogSource } from '../albumDisplay';
 import { ModalDialog } from './ModalDialog';
@@ -104,6 +104,7 @@ function evidenceDiffers(key: PressingField, lookupValue?: string, savedValue?: 
     const saved = catalogNumberListKey(savedValue);
     return !!lookup && !!saved && lookup !== saved;
   }
+  if (key === 'label') return pressingLabelsDiffer(lookupValue, savedValue);
   if (key !== 'format') return lookupValue.toLowerCase() !== savedValue.toLowerCase();
 
   const lookup = pressingFormatFacts(lookupValue);
@@ -481,6 +482,8 @@ export function PressingComparison({
   const differingField = physicalFields.find(row => row.priority === 0 && (row.label !== 'Catalog number' || !sharedNumber))
     ?? physicalFields.find(row => row.priority === 0);
   const replacementField = differingField ?? physicalFields[0];
+  const replacementValue = (value?: string) => replacementField?.label === 'Label'
+    ? physicalPressingLabels(value).join(' · ') : value;
   const replacementNote = !matchingRunouts && differingField?.label === 'Catalog number' && sharedNumber
     ? `Both listings match ${sharedNumber}. Check whether your copy also shows the additional number.` : undefined;
   const linkingClue = !savedRelease && lookupRelease ? distinguishingPressingClue(lookupPressing,
@@ -691,12 +694,12 @@ export function PressingComparison({
                       <dl className="grid grid-cols-2 gap-3">
                         <ReplacementClue title="Current saved pressing" releaseId={savedRelease}
                           label={matchingRunouts?.label ?? replacementField?.label}
-                          value={matchingRunouts?.current.value ?? replacementField?.savedValue}
+                          value={matchingRunouts?.current.value ?? replacementValue(replacementField?.savedValue)}
                           description={matchingRunouts?.current.description} hasMarks={savedRunouts.some(mark => !!mark.value.trim())}
                           details={savedDetails} busy={busy} onRetry={retryConfirmationDetails} />
                         <ReplacementClue title="Proposed pressing" releaseId={lookupRelease}
                           label={matchingRunouts?.label ?? replacementField?.label}
-                          value={matchingRunouts?.proposed.value ?? replacementField?.lookupValue}
+                          value={matchingRunouts?.proposed.value ?? replacementValue(replacementField?.lookupValue)}
                           description={matchingRunouts?.proposed.description} hasMarks={lookupRunouts.some(mark => !!mark.value.trim())}
                           details={lookupDetails} busy={busy} onRetry={retryConfirmationDetails} />
                       </dl>

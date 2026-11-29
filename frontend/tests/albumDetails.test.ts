@@ -505,11 +505,11 @@ describe('pressing comparison evidence', () => {
     expect(onSavePressing).toHaveBeenCalledTimes(1);
   });
 
-  it('prefers keeping the current pressing when the completed check shows identical physical fields', async () => {
+  it.each(['Same Label', 'Same Label (4) · Distributor'])('keeps the current pressing with physical label Same Label and proposed %s', async proposedLabel => {
     const saved = { ...album, discogs_id: 420 };
     const onSavePressing = vi.fn().mockResolvedValue({ album: { ...saved, discogs_id: 430 }, undoToken: 'receipt' });
     getPressingDetails.mockImplementation(async id => ({ pressing: {
-      catalogNumber: 'SAME-1', format: 'Vinyl · LP', label: 'Same Label', country: id === 420 ? 'US' : 'UK',
+      catalogNumber: 'SAME-1', format: 'Vinyl · LP', label: id === 420 ? 'Same Label' : proposedLabel, country: id === 420 ? 'US' : 'UK',
       matrixRunouts: [{ value: 'COMMON-A', description: 'Side A' }],
     } }));
     await act(async () => { renderer = create(createComparison([saved], { lookupChoices: [alternate], onSavePressing })); });
@@ -523,6 +523,24 @@ describe('pressing comparison evidence', () => {
     expect(onSavePressing).not.toHaveBeenCalled();
     await act(async () => button('Replace without a distinguishing clue').props.onClick());
     expect(onSavePressing).toHaveBeenCalledExactlyOnceWith(saved, 430);
+  });
+
+  it('shows clean physical label names when a different label supports replacement', async () => {
+    const saved = { ...album, discogs_id: 420 };
+    const onSavePressing = vi.fn();
+    getPressingDetails.mockImplementation(async id => ({ pressing: {
+      catalogNumber: 'SAME-1', format: 'Vinyl · LP', label: id === 420 ? 'Blue Note (4)' : 'Contemporary (2)',
+    } }));
+    await act(async () => { renderer = create(createComparison([saved], { lookupChoices: [alternate], onSavePressing })); });
+    await act(async () => choose(430));
+    await act(async () => button('Use this pressing').props.onClick());
+    const evidence = renderer!.root.findByProps({ 'aria-label': 'Evidence for this confirmation' });
+    expect(textOf(evidence)).toContain('Label · Blue Note');
+    expect(textOf(evidence)).toContain('Label · Contemporary');
+    expect(textOf(evidence)).not.toMatch(/Blue Note \(4\)|Contemporary \(2\)/);
+    expect(button('Confirm pressing').props.disabled).toBe(false);
+    expect(button('Replace without a distinguishing clue')).toBeUndefined();
+    expect(onSavePressing).not.toHaveBeenCalled();
   });
 
   it.each([
