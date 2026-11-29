@@ -116,6 +116,10 @@ export function catalogNumberListKey(value: string) {
 
 type Runout = NonNullable<PressingDetails['matrixRunouts']>[number];
 
+function runoutKey(value: string) {
+  return value.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
 function explicitRunoutSide(text: string) {
   const sides = Array.from(text.matchAll(/\bside\s*[-:]?\s*([A-Z]|\d{1,2})\b(?!\s*(?:\/|&|and\b)\s*(?:[A-Z]|\d{1,2})\b)|\b([A-Z]|\d{1,2})[\s-]+side\b/gi),
     match => (match[1] ?? match[2]).toUpperCase());
@@ -135,7 +139,7 @@ function runoutsBySide(markings: readonly Runout[]) {
     if (sides.size !== 1) continue;
     const [side] = sides;
     const sideMarks = bySide.get(side) ?? new Map<string, Runout>();
-    sideMarks.set(value.toLowerCase().replace(/\s+/g, ' '), { ...mark, value });
+    sideMarks.set(runoutKey(value), { ...mark, value });
     bySide.set(side, sideMarks);
   }
   return bySide;
@@ -150,6 +154,56 @@ export function differingSameSideRunouts(current: readonly Runout[], proposed: r
     const [currentMark] = marks.values();
     const [proposedMark] = alternatives.values();
     return { label: `Runout · Side ${side}`, current: currentMark, proposed: proposedMark };
+  }
+}
+
+export function distinguishingPressingClue(
+  checked: PressingDetails | null | undefined,
+  alternatives: readonly PressingCandidate[],
+  evidenceFor: (releaseId: number) => PressingDetails | undefined,
+  { searchedNumber, sampled }: { searchedNumber?: string; sampled?: boolean } = {},
+) {
+  if (!checked) return;
+  const rivals = alternatives.map(choice => {
+    const evidence = evidenceFor(choice.releaseId);
+    const pressing = withPressingEvidence(choice, evidence, 'release').pressing;
+    const catalog = [choice.pressing?.catalogNumber, evidence?.catalogNumber, choice.catalogNumberMatch === 'exact' && searchedNumber]
+      .filter(Boolean).join(' · ');
+    return { pressing, numbers: listedCatalogNumbers(catalog).map(catalogNumberKey), sides: runoutsBySide(pressing?.matrixRunouts ?? []) };
+  });
+  if (!rivals.length) {
+    const mark = checked.matrixRunouts?.find(({ value }) => runoutKey(value));
+    if (mark) return { label: 'Runout', value: mark.value.trim() };
+  }
+  for (const [side, marks] of runoutsBySide(checked.matrixRunouts ?? [])) {
+    for (const [key, mark] of marks) {
+      if (rivals.every(rival => rival.sides.has(side) && !rival.pressing?.matrixRunouts?.some(other => runoutKey(other.value) === key))) {
+        return { label: `Runout · Side ${side}`, value: mark.value };
+      }
+    }
+  }
+  if (sampled) return;
+
+  const number = listedCatalogNumbers(checked.catalogNumber).find(value =>
+    rivals.every(rival => rival.numbers.length > 0 && !rival.numbers.includes(catalogNumberKey(value))));
+  if (number) return { label: 'Catalog number', value: number };
+  if (!rivals.length) return;
+
+  const normalized = (value?: string) => value?.trim().toLowerCase().replace(/\s+/g, ' ');
+  const label = checked.label?.split(' · ', 1)[0].trim();
+  if (label && rivals.every(({ pressing }) => {
+    const other = normalized(pressing?.label?.split(' · ', 1)[0]);
+    return other && other !== normalized(label);
+  })) return { label: 'Label', value: label };
+
+  const chosenFormat = pressingFormatFacts(checked.format ?? '');
+  const otherFormats = rivals.map(({ pressing }) => pressingFormatFacts(pressing?.format ?? ''));
+  const formatFields = [['size', 'Record size'], ['mix', 'Mix'], ['speed', 'Speed'], ['type', 'Record type']] as const;
+  for (const [field, title] of formatFields) {
+    const value = chosenFormat[field];
+    if (value && otherFormats.every(format => format[field] && normalized(format[field]) !== normalized(value))) {
+      return { label: title, value };
+    }
   }
 }
 

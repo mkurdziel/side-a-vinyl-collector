@@ -51,7 +51,7 @@ interface Props {
   preparation: ReturnType<typeof usePressingPreparation>;
   onChangeMedium?: () => void;
   loadDetails?: LoadPressingDetails;
-  onReadEvidence?: (releaseId: number, details: PressingDetails) => void;
+  onReadEvidence?: (releaseId: number, details: PressingDetails | null) => void;
   onReviewClue?: (releaseId: number, clue: string) => void;
   uncertainAction?: string;
   morePressingsUrl?: string;
@@ -515,7 +515,7 @@ export function PressingPairEvidence({ reference, target, searchedNumber, loadDe
   target: PreviewColumn;
   searchedNumber?: string;
   loadDetails?: LoadPressingDetails;
-  onReadEvidence?: (releaseId: number, details: PressingDetails) => void;
+  onReadEvidence?: (releaseId: number, details: PressingDetails | null) => void;
   onReviewClue?: (releaseId: number, clue: string) => void;
   onLocate?: (releaseId: number) => void;
   canLocate?: (releaseId: number) => boolean;
@@ -535,7 +535,7 @@ export function PressingPairEvidence({ reference, target, searchedNumber, loadDe
   useEffect(() => { reportEvidence.current = onReadEvidence; }, [onReadEvidence]);
   const record = useCallback((releaseId: number, result: EvidenceResult) => {
     setEvidence(current => ({ ...current, [releaseId]: result }));
-    if (result.status === 'ready' && result.details) reportEvidence.current?.(releaseId, result.details);
+    if (result.status === 'ready') reportEvidence.current?.(releaseId, result.details);
   }, []);
   const retry = (releaseId: number) => setEvidence(current => ({ ...current, [releaseId]: undefined }));
   const columns = reference ? [reference, target] : [target];
@@ -728,7 +728,7 @@ export function PressingCandidates({
   useEffect(() => { reportEvidence.current = onReadEvidence; }, [onReadEvidence]);
   const recordEvidence = useCallback((releaseId: number, result: EvidenceResult) => {
     setEvidence(current => ({ ...current, [releaseId]: result }));
-    if (result.status === 'ready' && result.details) reportEvidence.current?.(releaseId, result.details);
+    if (result.status === 'ready') reportEvidence.current?.(releaseId, result.details);
   }, []);
   const unique = choices.filter((choice, index) => choices.findIndex(other => other.releaseId === choice.releaseId) === index);
   const withDetails = unique.map(choice => {

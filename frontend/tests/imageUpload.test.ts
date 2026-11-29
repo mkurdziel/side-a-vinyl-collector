@@ -109,7 +109,7 @@ describe('album image uploads', () => {
     await submit();
     expect(addAlbum).not.toHaveBeenCalled();
     await act(async () => picker.findAllByProps({ type: 'radio' })[1].props.onChange());
-    await submit();
+    await act(async () => picker.findByProps({ 'aria-label': 'Save pressing without a distinguishing clue to Wishlist' }).props.onClick());
     expect(addAlbum).toHaveBeenCalledExactlyOnceWith({ artist: 'Portishead', album: 'Dummy',
       coverImageUrl: 'https://example.test/cover.jpg', discogsId: 2, status: 'wishlist', applyCatalogReference: true, allowUndo: true });
     expect(renderer!.root.findByProps({ alt: 'Uploaded cover' })).toBeDefined();
@@ -199,7 +199,7 @@ describe('album image uploads', () => {
     expect(candidate.props.checked).toBe(false);
     await act(async () => candidate.props.onChange());
     await click('Use this pressing');
-    await click('Confirm pressing');
+    await click('Link without a distinguishing clue');
     expect(onSavePressing).toHaveBeenCalledExactlyOnceWith(copy, 1);
     expect(renderer!.root.findByProps({ alt: 'Uploaded cover' })).toBeDefined();
     expect(props.onSearchByName).not.toHaveBeenCalled();

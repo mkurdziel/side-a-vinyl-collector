@@ -1017,6 +1017,8 @@ describe('library and catalog search', () => {
     await act(async () => picker.findByProps({ value: 109 }).props.onChange());
     expect(JSON.stringify(renderer.toJSON())).toContain('Only part of the Discogs results are shown.');
     await act(async () => picker.findByType('form').props.onSubmit({ preventDefault: () => {} }));
+    expect(addAlbum).not.toHaveBeenCalled();
+    await act(async () => button('Save pressing without a distinguishing clue to Collection').props.onClick());
     expect(addAlbum).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ discogsId: 109, status: 'collection', allowUndo: true }));
     expect(addAlbum.mock.lastCall?.[0].year).toBeUndefined();
     const undo = button('Undo adding Giant Steps by John Coltrane, Discogs release 109 to Collection');
@@ -1278,7 +1280,7 @@ describe('library and catalog search', () => {
     await act(async () => dialog.findByProps({ type: 'radio', value: 102 }).props.onChange());
     await act(async () => button('Use this pressing').props.onClick());
     expect(updatePressing).not.toHaveBeenCalled();
-    await act(async () => button('Confirm pressing').props.onClick());
+    await act(async () => button('Link without a distinguishing clue').props.onClick());
     expect(updatePressing).toHaveBeenCalledExactlyOnceWith(copy.id, 102, null);
     expect(JSON.stringify(renderer.toJSON())).toContain('Pressing updated. ');
     expect(button('Open Giant Steps by John Coltrane, Wishlist, Discogs release 102')).toBeDefined();

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { usePressingPreparation } from '../hooks/usePressingPreparation';
 import { ApiError, type DiscogsAlbum, type PressingDetails, type SavedTitleMatch } from '../services/api';
-import { catalogNumberKey, catalogNumberListKey, createPressingDetailsLoader, differingSameSideRunouts, matchesPressingMedium, pressingFormatFacts, sharedCatalogNumber, withPressingEvidence } from '../services/pressingEvidence';
+import { catalogNumberKey, catalogNumberListKey, createPressingDetailsLoader, differingSameSideRunouts, distinguishingPressingClue, matchesPressingMedium, pressingFormatFacts, sharedCatalogNumber, withPressingEvidence } from '../services/pressingEvidence';
 import { formatUndoDeadline } from '../services/undoDeadline';
 import { discogsPressingSearch, discogsReleaseSource, savedCatalogSource, savedCopyContext, savedCopyLabel, type CatalogSource } from '../albumDisplay';
 import { ModalDialog } from './ModalDialog';
@@ -290,8 +290,8 @@ export function PressingComparison({
   const lookupPending = lookupStatus === 'pending';
   const offerKeepPressing = !!onSavePressing && !!selected && (!pressingUpdated || !alreadySaved);
   const keepLabel = savedRelease ? 'Keep current pressing' : 'Leave pressing unconfirmed';
-  const recordCandidateEvidence = useCallback((releaseId: number, pressing: PressingDetails) => {
-    setCandidateEvidence(current => ({ ...current, [releaseId]: pressing }));
+  const recordCandidateEvidence = useCallback((releaseId: number, pressing: PressingDetails | null) => {
+    if (pressing) setCandidateEvidence(current => ({ ...current, [releaseId]: pressing }));
   }, []);
   const recordReviewClue = useCallback((id: number, clue: string) => {
     setReviewClues(current => current[id] === clue ? current : { ...current, [id]: clue });
@@ -483,13 +483,19 @@ export function PressingComparison({
   const replacementField = differingField ?? physicalFields[0];
   const replacementNote = !matchingRunouts && differingField?.label === 'Catalog number' && sharedNumber
     ? `Both listings match ${sharedNumber}. Check whether your copy also shows the additional number.` : undefined;
+  const linkingClue = !savedRelease && lookupRelease ? distinguishingPressingClue(lookupPressing,
+    candidates.filter(choice => choice.releaseId !== lookupRelease), id => candidateEvidence[id] ?? availableDetails(details[id]),
+    { searchedNumber, sampled: !!morePressingsUrl }) : undefined;
+  const inconclusive = savedRelease ? !matchingRunouts && !differingField : !linkingClue;
   const evidenceException: EvidenceException | undefined = evidencePending ? undefined
-    : evidenceFailed ? 'unavailable' : savedRelease && !matchingRunouts && !differingField ? 'inconclusive' : undefined;
+    : evidenceFailed ? 'unavailable' : inconclusive ? 'inconclusive' : undefined;
   const exceptionalAction = !reviewSelection && saveStatus !== 'saving' ? evidenceException : undefined;
   const evidenceStatus = evidencePending ? 'Checking Discogs evidence…'
     : evidenceException === 'unavailable' ? 'Retry or continue after checking your copy.'
-      : evidenceException === 'inconclusive' ? 'Discogs lists no physical clue that distinguishes these pressings.' : undefined;
-  const incompleteAction = exceptionalAction === 'inconclusive' ? 'Replace without a distinguishing clue'
+      : evidenceException === 'inconclusive' ? savedRelease ? 'The checked details don’t distinguish these pressings.'
+        : 'The checked details don’t identify this pressing.' : undefined;
+  const incompleteAction = exceptionalAction === 'inconclusive'
+    ? savedRelease ? 'Replace without a distinguishing clue' : 'Link without a distinguishing clue'
     : savedRelease ? 'Replace without full evidence' : 'Save without full evidence';
   const runoutKeys = (markings: MatrixRunout[]) => [...new Set(markings.map(marking => marking.value.trim().toLowerCase()))].sort().join('\n');
   const runoutsDiffer = lookupRunouts.length && savedRunouts.length && runoutKeys(lookupRunouts) !== runoutKeys(savedRunouts);
@@ -503,7 +509,7 @@ export function PressingComparison({
   const lookupHasGaps = evidence.some(row => !row.lookupValue);
   const savedHasGaps = evidence.some(row => !row.savedValue);
   const keepPressing = (
-    <button type="button" className={saveStatus && exceptionalAction === 'inconclusive'
+    <button type="button" className={saveStatus && exceptionalAction
       ? 'rh-primary-action px-3 text-sm font-semibold' : 'rh-lookup-link'}
       aria-disabled={busy} onClick={() => { if (!busy) close(); }}>
       {keepLabel}
@@ -698,7 +704,7 @@ export function PressingComparison({
                     </div> : <>
                       {selectedEvidence && <PressingSelectionSummary compact id={selectionSummaryId} searchedNumber={searchedNumber}
                         formats={candidates.map(choice => choice.pressing?.format ?? '')} choice={selectedEvidence}
-                        clue={reviewClues[selectedEvidence.releaseId]} />}
+                        clue={linkingClue ? `Check your copy · ${linkingClue.label} · ${linkingClue.value}` : undefined} />}
                       {lookupRelease && lookupDetails?.status === 'failed' && <button type="button" className="rh-lookup-link justify-self-start"
                         disabled={busy} aria-label="Retry Discogs evidence for proposed pressing"
                         onClick={() => retryConfirmationDetails(lookupRelease)}>Retry Discogs</button>}
