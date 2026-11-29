@@ -157,6 +157,11 @@ export function differingSameSideRunouts(current: readonly Runout[], proposed: r
   }
 }
 
+function physicalLabels(value = '') {
+  // Discogs appends a number to disambiguate label entries with the same name.
+  return value.split('·').map(label => label.trim().replace(/\s+\(\d+\)$/, '')).filter(Boolean);
+}
+
 export function distinguishingPressingClue(
   checked: PressingDetails | null | undefined,
   alternatives: readonly PressingCandidate[],
@@ -169,7 +174,8 @@ export function distinguishingPressingClue(
     const pressing = withPressingEvidence(choice, evidence, 'release').pressing;
     const catalog = [choice.pressing?.catalogNumber, evidence?.catalogNumber, choice.catalogNumberMatch === 'exact' && searchedNumber]
       .filter(Boolean).join(' · ');
-    return { pressing, numbers: listedCatalogNumbers(catalog).map(catalogNumberKey), sides: runoutsBySide(pressing?.matrixRunouts ?? []) };
+    const labels = [...physicalLabels(choice.pressing?.label), ...physicalLabels(evidence?.label)].map(label => runoutKey(label));
+    return { pressing, labels, numbers: listedCatalogNumbers(catalog).map(catalogNumberKey), sides: runoutsBySide(pressing?.matrixRunouts ?? []) };
   });
   if (!rivals.length) {
     const mark = checked.matrixRunouts?.find(({ value }) => runoutKey(value));
@@ -190,11 +196,9 @@ export function distinguishingPressingClue(
   if (!rivals.length) return;
 
   const normalized = (value?: string) => value?.trim().toLowerCase().replace(/\s+/g, ' ');
-  const label = checked.label?.split(' · ', 1)[0].trim();
-  if (label && rivals.every(({ pressing }) => {
-    const other = normalized(pressing?.label?.split(' · ', 1)[0]);
-    return other && other !== normalized(label);
-  })) return { label: 'Label', value: label };
+  const label = physicalLabels(checked.label).find(value =>
+    rivals.every(({ labels }) => labels.length > 0 && !labels.includes(runoutKey(value))));
+  if (label) return { label: 'Label', value: label };
 
   const chosenFormat = pressingFormatFacts(checked.format ?? '');
   const otherFormats = rivals.map(({ pressing }) => pressingFormatFacts(pressing?.format ?? ''));
