@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { discogsPressingSearch } from '../albumDisplay';
 import { usePressingPreparation } from '../hooks/usePressingPreparation';
 import type { Album, DiscogsAlbum, PressingDetails } from '../services/api';
-import { catalogNumberKey, createPressingDetailsLoader, distinguishingPressingClue, matchesPressingMedium, withPressingEvidence } from '../services/pressingEvidence';
+import { catalogNumberKey, createPressingDetailsLoader, distinguishingPressingClue, matchesPressingFilters, withPressingEvidence } from '../services/pressingEvidence';
 import { ModalDialog } from './ModalDialog';
 import { PressingCandidates, PressingSelectionSummary, type PressingCandidate } from './PressingCandidates';
 import './PressingReview.css';
@@ -36,6 +36,7 @@ export function CatalogPressingPicker({ album, destination, searchedNumber, issu
   const evidenceStatus = useRef<HTMLParagraphElement>(null);
   const saveInProgress = useRef(false);
   const [selectedId, setSelectedId] = useState<number>();
+  const [verifiedAlias, setVerifiedAlias] = useState<string>();
   const [evidence, setEvidence] = useState<Partial<Record<number, PressingDetails>>>({});
   const [checks, setChecks] = useState<Partial<Record<number, EvidenceCheck>>>({});
   const [loadDetails] = useState(createPressingDetailsLoader);
@@ -51,17 +52,23 @@ export function CatalogPressingPicker({ album, destination, searchedNumber, issu
   const reviewKey = JSON.stringify(['catalog', album.artist, album.album,
     searchedNumber ? catalogNumberKey(searchedNumber) : album.masterId || album.discogsId || album.id]);
   const preparation = usePressingPreparation(reviewKey, choices, evidence);
-  const { medium } = preparation;
+  const { medium, releaseType } = preparation;
   const pressing = releases.find(release => release.discogsId === selectedId);
   const releaseId = pressing?.discogsId;
   const check = releaseId ? checks[releaseId] : undefined;
-  const clue = releaseId && check === 'ready' ? distinguishingPressingClue(evidence[releaseId],
-    choices.filter(choice => choice.releaseId !== releaseId), id => evidence[id], { searchedNumber, sampled: album.pressingSampled }) : undefined;
-  const incompleteCheck = check === 'failed' ? 'failed' : check === 'ready' && !clue ? 'inconclusive' : undefined;
   const selectedChoice = choices.find(choice => choice.releaseId === selectedId);
+  const clue = releaseId && check === 'ready' ? distinguishingPressingClue(evidence[releaseId],
+    choices.filter(choice => choice.releaseId !== releaseId), id => evidence[id],
+    { searchedNumber, sampled: album.pressingSampled, listed: selectedChoice }) : undefined;
+  const alias = clue?.sharedNumber ? clue : undefined;
+  const aliasKey = alias ? JSON.stringify([reviewKey, releaseId, catalogNumberKey(alias.value), catalogNumberKey(alias.sharedNumber ?? '')]) : undefined;
+  const aliasVerified = !!aliasKey && aliasKey === verifiedAlias;
+  const incompleteCheck = check === 'failed' ? 'failed'
+    : check === 'ready' && (!clue || (alias && !aliasVerified)) ? 'inconclusive' : undefined;
   const selectedWithEvidence = selectedChoice && withPressingEvidence(selectedChoice, evidence[selectedChoice.releaseId], 'release');
   const morePressingsUrl = album.pressingSampled ? discogsPressingSearch(album.artist, album.album, searchedNumber) : undefined;
-  const selectionOutsideMedia = !!selectedWithEvidence && !matchesPressingMedium(selectedWithEvidence, medium);
+  const selectionOutsideFilters = !!selectedChoice &&
+    !matchesPressingFilters(withPressingEvidence(selectedChoice, evidence[selectedChoice.releaseId]), medium, releaseType);
   const shelf = destination === 'collection' ? 'Collection' : 'Wishlist';
   const saveIssue = unexpectedIssue ?? issue;
   const recordEvidence = useCallback((releaseId: number, details: PressingDetails | null) => {
@@ -101,7 +108,7 @@ export function CatalogPressingPicker({ album, destination, searchedNumber, issu
 
   const save = async (release?: DiscogsAlbum, acceptIncomplete?: 'inconclusive' | 'failed') => {
     if (saveInProgress.current || duplicate) return;
-    if (release ? (release !== pressing || selectionOutsideMedia || !check || incompleteCheck !== acceptIncomplete) : !onSaveWithoutPressing) return;
+    if (release ? (release !== pressing || selectionOutsideFilters || !check || incompleteCheck !== acceptIncomplete) : !onSaveWithoutPressing) return;
     saveInProgress.current = true;
     setUnexpectedIssue(undefined);
     setSaving(release ? 'pressing' : 'album');
@@ -116,7 +123,7 @@ export function CatalogPressingPicker({ album, destination, searchedNumber, issu
     }
   };
   const exactAction = incompleteCheck === 'failed' ? 'Save pressing without full evidence' : 'Save pressing without a distinguishing clue';
-  const exactDisabled = !pressing || !!saving || selectionOutsideMedia || !check;
+  const exactDisabled = !pressing || !!saving || selectionOutsideFilters || !check;
 
   return (
     <ModalDialog labelledBy={headingId} onClose={close} returnFocusTo={opener} fallbackFocusTo={fallback}>
@@ -138,7 +145,10 @@ export function CatalogPressingPicker({ album, destination, searchedNumber, issu
         }}>
           <div ref={evidenceRegion} className="rh-pressing-review__evidence px-4 py-2 sm:px-6 sm:py-4" role="region" aria-label="Pressing evidence" tabIndex={0}>
             <PressingCandidates choices={choices} searchedNumber={searchedNumber} selectedId={selectedId}
-              onSelect={setSelectedId} onReadEvidence={recordEvidence} loadDetails={loadDetails}
+              onSelect={id => {
+                if (id !== selectedId) setVerifiedAlias(undefined);
+                setSelectedId(id);
+              }} onChangeFilters={() => setVerifiedAlias(undefined)} onReadEvidence={recordEvidence} loadDetails={loadDetails}
               disabled={!!saving || duplicate} preparation={preparation}
               morePressingsUrl={morePressingsUrl}
               uncertainAction={onSaveWithoutPressing ? 'If you’re unsure, choose Save album only.' : undefined} />
@@ -147,17 +157,23 @@ export function CatalogPressingPicker({ album, destination, searchedNumber, issu
             {!duplicate && <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
               <p className="text-xs font-semibold text-gray-900">Save to {shelf}</p>
               {selectedWithEvidence && <PressingSelectionSummary identityOnly id={selectionSummaryId} searchedNumber={searchedNumber}
-                choice={selectedWithEvidence} clue={clue ? `Check your copy · ${clue.label} · ${clue.value}` : undefined} />}
+                choice={selectedWithEvidence} clue={clue && !alias ? `Check your copy · ${clue.label} · ${clue.value}` : undefined} />}
               {!pressing && <p id={saveGuidanceId} role="status" className="text-xs text-gray-600">Choose a pressing to save it.</p>}
             </div>}
-            {!duplicate && selectionOutsideMedia && <p id={saveGuidanceId} role="status" className="text-xs text-gray-600">
-              The selected pressing is outside the {medium} filter. Show it in All media or choose another pressing.
+            {!duplicate && selectionOutsideFilters && <p id={saveGuidanceId} role="status" className="text-xs text-gray-600">
+              The selected pressing is outside the current filters. Show it or choose another pressing.
             </p>}
             {!duplicate && pressing && <p id={evidenceStatusId} ref={evidenceStatus} tabIndex={-1} role="status"
               className={clue ? 'sr-only focus:not-sr-only' : 'text-xs text-gray-600'}>
               {!check ? 'Checking Discogs evidence…' : check === 'failed' ? 'Discogs evidence couldn’t load.'
-                : clue ? 'Discogs evidence check complete.' : 'The checked details don’t identify this pressing.'}
+                : alias && !aliasVerified ? 'Verify the additional catalog number on your copy before saving this pressing.'
+                  : clue ? `Discogs evidence check complete. Check your copy for ${clue.value}.` : 'The checked details don’t identify this pressing.'}
             </p>}
+            {!duplicate && alias && !selectionOutsideFilters && <label className="flex min-h-11 items-center gap-2 text-sm">
+              <input type="checkbox" className="size-4 shrink-0 accent-blue-600" checked={aliasVerified} disabled={!!saving}
+                onChange={event => setVerifiedAlias(event.currentTarget.checked ? aliasKey : undefined)} />
+              <span>{alias.sharedNumber} is shared. My copy also shows <strong>{alias.value}</strong> on the sleeve or label.</span>
+            </label>}
             {morePressingsUrl && pressing && !duplicate && <p id={sampleNoticeId} className="text-xs text-gray-600">Only part of the Discogs results are shown.</p>}
             {saveIssue && <p id={issueId} role="alert" className="text-sm text-red-600">{saveIssue}</p>}
             <div className="rh-pressing-review__actions">
@@ -183,8 +199,8 @@ export function CatalogPressingPicker({ album, destination, searchedNumber, issu
                     className={incompleteCheck ? 'rh-lookup-link' : 'rh-primary-action px-3 text-sm font-semibold disabled:opacity-60'}
                     disabled={exactDisabled && saving !== 'pressing'} aria-disabled={exactDisabled} aria-busy={saving === 'pressing'}
                     onClick={incompleteCheck ? () => { if (pressing) void save(pressing, incompleteCheck); } : undefined}
-                    aria-describedby={[saveIssue && issueId, (!pressing || selectionOutsideMedia) && saveGuidanceId,
-                      selectedWithEvidence && selectionSummaryId, pressing && !clue && evidenceStatusId,
+                    aria-describedby={[saveIssue && issueId, (!pressing || selectionOutsideFilters) && saveGuidanceId,
+                      selectedWithEvidence && selectionSummaryId, pressing && (!clue || alias) && evidenceStatusId,
                       morePressingsUrl && pressing && sampleNoticeId].filter(Boolean).join(' ') || undefined}
                     aria-label={saving === 'pressing' ? undefined : `${incompleteCheck ? exactAction : 'Save pressing'} to ${shelf}`}>
                     {saving === 'pressing' ? 'Saving pressing…' : incompleteCheck ? exactAction : 'Save pressing'}

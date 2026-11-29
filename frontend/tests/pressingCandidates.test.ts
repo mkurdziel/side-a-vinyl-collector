@@ -21,9 +21,12 @@ it('requires a checked clue that separates the pressing from the listed alternat
   expect(distinguishingPressingClue(summary, [rival], () => undefined, options)).toBeUndefined();
   expect(distinguishingPressingClue({ format: 'Vinyl' }, [], () => undefined)).toBeUndefined();
   expect(distinguishingPressingClue({ catalogNumber: 'CAT-1 · ALT-2' }, [rival], () => undefined, options))
-    .toEqual({ label: 'Catalog number', value: 'ALT-2' });
+    .toEqual({ label: 'Catalog number', value: 'ALT-2', sharedNumber: 'CAT-1' });
   expect(distinguishingPressingClue({ catalogNumber: 'CAT-1 · ALT-2' }, [rival],
     () => ({ catalogNumber: 'ALT 2' }), options)).toBeUndefined();
+  const checkedAlias = { catalogNumber: 'ALT-2' };
+  expect(distinguishingPressingClue(checkedAlias, [rival], () => undefined, { ...options, listed: rival }))
+    .toEqual({ label: 'Catalog number', value: 'ALT-2', sharedNumber: 'CAT-1' });
   const checked = { ...summary, matrixRunouts: [{ value: 'ETCH-A1', description: 'Side A' }] };
   expect(distinguishingPressingClue(checked, [rival], () => undefined, options)).toBeUndefined();
   expect(distinguishingPressingClue(checked, [rival],
@@ -124,10 +127,10 @@ describe('pressing candidate evidence', () => {
     const found = vi.fn();
     const focus = vi.fn();
     const onSelect = vi.fn();
-    const onChangeMedium = vi.fn();
+    const onChangeFilters = vi.fn();
     getPressingDetails.mockResolvedValue({ pressing: null });
     await act(async () => {
-      renderer = create(createElement(CandidatePicker, { choices: editions, selectedId: 502, onSelect, onChangeMedium }), {
+      renderer = create(createElement(CandidatePicker, { choices: editions, selectedId: 502, onSelect, onChangeFilters }), {
         createNodeMock: node => node.type === 'ul' ? { querySelector: (query: string) => {
           found(query);
           return { focus, closest: () => null };
@@ -144,18 +147,18 @@ describe('pressing candidate evidence', () => {
     expect(radios()).toEqual([501, 502, 503]);
     expect(renderer!.root.findByProps({ type: 'radio', value: 502 }).props.checked).toBe(true);
 
-    await act(async () => button('Go to Discogs release 504 · page 2').props.onClick());
+    await act(async () => button('Show release 504 in list · page 2').props.onClick());
     expect(found).toHaveBeenLastCalledWith('input[value="504"]');
     expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
     expect(radios()).toEqual([504, 506]);
     expect(selectByLabel('Media').props.value).toBe('Vinyl');
-    expect(onChangeMedium).toHaveBeenCalledTimes(1);
+    expect(onChangeFilters).toHaveBeenCalledTimes(1);
 
-    await act(async () => button('Go to Discogs release 505 · All media · page 2').props.onClick());
+    await act(async () => button('Show release 505 in list · clear filters · page 2').props.onClick());
     expect(found).toHaveBeenLastCalledWith('input[value="505"]');
     expect(radios()).toEqual([504, 505, 506]);
     expect(selectByLabel('Media').props.value).toBe('');
-    expect(onChangeMedium).toHaveBeenCalledTimes(2);
+    expect(onChangeFilters).toHaveBeenCalledTimes(2);
     expect(renderer!.root.findByProps({ type: 'radio', value: 505 }).props.checked).toBe(false);
     await toggleComparison();
     await toggleComparison();
@@ -199,7 +202,7 @@ describe('pressing candidate evidence', () => {
     expect(textOf(runouts)).toContain('ETCH-A');
     expect(textOf(runouts)).toContain('Discogs lists no runout markings for this release.');
     expect(textOf(renderer!.root)).toContain('Both listings match LPS 7309. Check whether your copy also shows the additional number.');
-    const details = renderer!.root.findAllByType('details').find(node => textOf(node.findByType('summary')) === 'Discogs listing details')!;
+    const details = renderer!.root.findAllByType('details').find(node => textOf(node.findAllByType('summary')[0]) === 'Discogs listing details')!;
     await act(async () => details.props.onToggle({ currentTarget: { open: true } }));
     expect(textOf(details)).toContain('LPS 7309 · LP 7309');
     expect(textOf(details)).toContain('Reissue · Repress');
@@ -278,7 +281,7 @@ describe('pressing candidate evidence', () => {
     expect(textOf(renderer!.root.findByType('tbody'))).toContain('Discogs lists no runout markings');
     expect(textOf(renderer!.root.findByType('tbody'))).not.toContain('LabelDiffers');
     const details = renderer!.root.findAllByType('details').find(node =>
-      textOf(node.findByType('summary')) === 'Discogs listing details')!;
+      textOf(node.findAllByType('summary')[0]) === 'Discogs listing details')!;
     await act(async () => details.props.onToggle({ currentTarget: { open: true } }));
     const tables = renderer!.root.findAllByType('tbody');
     expect(textOf(tables[1])).toContain('LabelBlue NoteBlue Note (4) · Distributor');
@@ -354,11 +357,11 @@ describe('pressing candidate evidence', () => {
     expect(textOf(comparison.findByType('thead'))).toContain('Listing B 21');
     const evidenceRows = comparison.findByType('tbody').findAllByType('tr');
     expect(evidenceRows.map(row => textOf(row.findByType('th')))).toEqual(['Runout marks']);
-    const details = chooser.findAllByType('details').find(node => textOf(node.findByType('summary')) === 'Discogs listing details')!;
+    const details = chooser.findAllByType('details').find(node => textOf(node.findAllByType('summary')[0]) === 'Discogs listing details')!;
     await act(async () => details.props.onToggle({ currentTarget: { open: true } }));
     expect(textOf(details)).toContain('Release countryDiffersUSUSA & Canada');
     expect(textOf(details)).toContain('The release market is where it was sold.');
-    await act(async () => button('Go to Discogs release 21').props.onClick());
+    await act(async () => button('Show release 21 in list').props.onClick());
     expect(querySelector).toHaveBeenCalledExactlyOnceWith('input[value="21"]');
     expect(focusFirstChoice).toHaveBeenCalledOnce();
     expect(renderer!.root.findAllByProps({ type: 'radio' }).every(radio => !radio.props.checked)).toBe(true);
@@ -415,7 +418,7 @@ describe('pressing candidate evidence', () => {
     expect(textOf(comparison.findByType('tbody').findByType('th'))).toBe('Runout marks');
     expect(focusHeading).toHaveBeenCalledOnce();
     expect(evidence.scrollTop).toBe(497);
-    await act(async () => button('Back to pressings').props.onClick());
+    await act(async () => button('Jump to candidates').props.onClick());
     expect(querySelector).toHaveBeenCalledExactlyOnceWith('input[value="5"]');
     expect(focusRadio).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
     expect(evidence.scrollTop).toBe(127);
@@ -465,11 +468,12 @@ describe('pressing candidate evidence', () => {
     expect(textOf(renderer!.root.findByType('thead'))).toBe('EvidenceListing A 102Listing B 103');
     expect(textOf(renderer!.root.findByType('tbody').findAllByType('tr')[0])).toBe('LabelDiffersBlue NoteContemporary');
     expect(textOf(renderer!.root.findByType('caption'))).toBe('Physical evidence');
-    expect(textOf(button('Check pair runouts').parent!)).toBe('Check the center label.Check pair runouts');
+    expect(textOf(renderer!.root)).toContain('Check the center label.');
+    expect(textOf(button('Check pair runouts').parent!)).toContain('Discogs listing details');
     expect(status()).toContain('Comparing Discogs releases 102 and 103. Label differs, Blue Note and Contemporary.');
     expect(getPressingDetails).not.toHaveBeenCalled();
     const moreEvidence = renderer!.root.findAllByType('details').find(disclosure => (
-      textOf(disclosure.findByType('summary')) === 'Discogs listing details'
+      textOf(disclosure.findAllByType('summary')[0]) === 'Discogs listing details'
     ))!;
     await act(async () => button('Check pair runouts').props.onClick());
     expect(getPressingDetails.mock.calls.map(([id]) => id)).toEqual([102, 103]);
@@ -499,13 +503,13 @@ describe('pressing candidate evidence', () => {
     for (const id of [102, 103]) {
       querySelector.mockClear();
       focusRadio.mockClear();
-      await act(async () => button(`Go to Discogs release ${id}`).props.onClick());
+      await act(async () => button(`Show release ${id} in list`).props.onClick());
       expect(querySelector).toHaveBeenCalledExactlyOnceWith(`input[value="${id}"]`);
       expect(focusRadio).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
     }
     querySelector.mockClear();
     focusRadio.mockClear();
-    await act(async () => button('Back to pressings').props.onClick());
+    await act(async () => button('Jump to candidates').props.onClick());
     expect(querySelector).toHaveBeenCalledExactlyOnceWith('input[value="101"]');
     expect(focusRadio).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
     expect(radios()).toEqual([101, 102, 103]);
@@ -548,7 +552,7 @@ describe('pressing candidate evidence', () => {
 
     await toggleComparison();
     expect(button('Hide runout marks')).toBe(shortcut);
-    await act(async () => button('Go to Discogs release 32').props.onClick());
+    await act(async () => button('Show release 32 in list').props.onClick());
     expect(querySelector).toHaveBeenCalledExactlyOnceWith('input[value="32"]');
     expect(focusExample).toHaveBeenCalledOnce();
     await act(async () => shortcut.props.onClick());
@@ -672,6 +676,27 @@ describe('pressing candidate evidence', () => {
     });
   });
 
+  it('offers release-type narrowing before comparison and pairs equivalent formats first', async () => {
+    const editions = [
+      { releaseId: 11, pressing: { format: 'Vinyl · LP · Album', catalogNumber: 'A-11' } },
+      { releaseId: 12, pressing: { format: 'Vinyl · 12" · Maxi-Single', catalogNumber: 'A-11' } },
+      { releaseId: 13, pressing: { format: 'Vinyl · LP', catalogNumber: 'A-13' } },
+      { releaseId: 14, pressing: { format: 'CD · Album', catalogNumber: 'A-14' } },
+    ];
+    getPressingDetails.mockResolvedValue({ pressing: null });
+    await act(async () => { renderer = create(createElement(CandidatePicker, { choices: editions, onSelect: vi.fn() })); });
+    expect(selectByLabel('Media').props.value).toBe('');
+    const types = selectByLabel('Release type');
+    expect(types.findAllByType('option').map(textOf)).toEqual(['All release types', 'Albums / LPs', 'Singles']);
+    expect(button('Compare listings').props['aria-expanded']).toBe(false);
+    await toggleComparison();
+    expect(textOf(renderer!.root.findByType('thead'))).toBe('EvidenceListing A 11Listing B 13');
+    await toggleComparison();
+    await act(async () => types.props.onChange({ target: { value: 'Singles' } }));
+    expect(radios()).toEqual([12]);
+    expect(button('Inspect listing evidence').props['aria-expanded']).toBe(false);
+  });
+
   it('narrows a mixed-media list by actual medium without dropping a pin or selection', async () => {
     const matching = [
       { releaseId: 1, pressing: { format: 'Vinyl · LP · Album' } },
@@ -685,9 +710,9 @@ describe('pressing candidate evidence', () => {
     await act(async () => {
       renderer = create(createElement(CandidatePicker, { choices: matching, selectedId: 2, onSelect }));
     });
-    expect(renderer!.root.findAllByType('select')).toHaveLength(0);
-    await toggleComparison();
     const mediumFilter = selectByLabel('Media');
+    expect(mediumFilter.props.value).toBe('');
+    await toggleComparison();
     expect(mediumFilter.findAllByType('option').map(textOf)).toEqual(['All media', 'Vinyl', 'Cassette', 'CD']);
     expect(renderer!.root.findAll(node => node === mediumFilter || node.props.id === mediumFilter.props['aria-controls'])
       .map(node => node.type)).toEqual(['select', 'ul']);
@@ -695,14 +720,14 @@ describe('pressing candidate evidence', () => {
     await act(async () => mediumFilter.props.onChange({ target: { value: 'CD' } }));
     expect(radios()).toEqual([4, 5]);
     expect(status()).toContain('2 CD pressings');
-    expect(textOf(renderer!.root.findByType('table').findByType('thead'))).toBe('EvidenceListing A 1Listing B 2Selected pressing outside filter');
+    expect(textOf(renderer!.root.findByType('table').findByType('thead'))).toBe('EvidenceListing A 4Listing B 5');
     expect(textOf(renderer!.root.findByType('section'))).toContain('Discogs release 1');
-    expect(button('Show selected pressing in All media')).toBeDefined();
+    expect(button('Show selected pressing')).toBeDefined();
     const pinnedSelection = renderer!.root.findAllByType('button').find(control => control.props['aria-label']?.startsWith('Select pressing ·'))!;
     expect(pinnedSelection.props['aria-disabled']).toBe(true);
     await act(async () => pinnedSelection.props.onClick());
     expect(onSelect).not.toHaveBeenCalled();
-    await act(async () => button('Show selected pressing in All media').props.onClick());
+    await act(async () => button('Show selected pressing').props.onClick());
     expect(mediumFilter.props.value).toBe('');
     expect(renderer!.root.findByProps({ type: 'radio', value: 2 }).props.checked).toBe(true);
     await act(async () => mediumFilter.props.onChange({ target: { value: 'Vinyl' } }));
@@ -748,7 +773,8 @@ describe('pressing candidate evidence', () => {
     expect(textOf(button('Go to 1 pinned pressing'))).toContain('1 pinned');
     await act(async () => renderer!.update(picker('different-album')));
     expect(radios()).toEqual([1, 2, 3]);
-    expect(renderer!.root.findAllByType('select')).toHaveLength(0);
+    expect(selectByLabel('Media').props.value).toBe('');
+    expect(selectByLabel('Release type').props.value).toBe('');
     expect(button('Compare listings').props['aria-expanded']).toBe(false);
     expect(textOf(button('Compare listings'))).toBe('Compare listings');
   });
@@ -765,8 +791,8 @@ describe('pressing candidate evidence', () => {
     const preview = () => textOf(renderer!.root.findByType('table').findByType('thead'));
     expect(textOf(radioLabels()[1])).not.toContain('Catalog example');
     await toggleComparison();
-    const findAction = button('Go to Discogs release 2');
-    expect(textOf(findAction)).toBe('Find release 2');
+    const findAction = button('Show release 2 in list');
+    expect(textOf(findAction)).toBe('Show release 2 in list');
     await act(async () => findAction.props.onClick());
     expect(querySelector).toHaveBeenCalledExactlyOnceWith('input[value="2"]');
     expect(focus).toHaveBeenCalledOnce();

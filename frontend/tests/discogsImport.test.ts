@@ -561,8 +561,8 @@ describe('Discogs import', () => {
     expect(second.findAllByType('option').map(option => option.props.value)).toEqual([1, 5]);
     expect(renderer.root.findByType('table').findAllByType('td').slice(0, 2).map(cell => cell.children.join(''))).toEqual(['VARIANT A', 'VARIANT B']);
     expect([1, 4, 5].map(id => releaseChoice(id).props.checked)).toEqual([false, false, false]);
-    expect(findButton('Go to Discogs release 4')).toBeTruthy();
-    expect(findButton('Go to Discogs release 5')).toBeTruthy();
+    expect(findButton('Show release 4 in list')).toBeTruthy();
+    expect(findButton('Show release 5 in list')).toBeTruthy();
 
     await act(async () => releaseChoice(1).props.onChange({ currentTarget: { checked: true } }));
     await act(async () => second.props.onChange({ target: { value: '1' } }));
@@ -590,8 +590,8 @@ describe('Discogs import', () => {
     expect(findButton('Hide pair runouts').props['aria-expanded']).toBe(true);
     expect(getPressingDetails.mock.calls.map(([id]) => id)).toEqual([1, 4]);
     expect(renderer.root.findAllByType('li').flatMap(node => node.children).some(child => typeof child !== 'string' && child.children.includes('ETCHED-4'))).toBe(true);
-    await act(async () => findButton('Go to Discogs release 1').props.onClick());
-    await act(async () => findButton('Go to Discogs release 4').props.onClick());
+    await act(async () => findButton('Show release 1 in list').props.onClick());
+    await act(async () => findButton('Show release 4 in list').props.onClick());
     expect(focus[0]).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
     expect(focus[1]).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
     expect([1, 4, 5].map(id => releaseChoice(id).props.checked)).toEqual([false, false, false]);

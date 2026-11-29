@@ -55,21 +55,6 @@
   padding-block: 4px;
 }
 
-.rh-pressing-check {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px 12px;
-}
-
-.rh-pressing-runout-action {
-  flex: 0 0 auto;
-  max-inline-size: 48%;
-  font-size: 0.8125rem;
-  line-height: 1.2;
-  text-wrap: balance;
-}
-
 .rh-pressing-preview__release {
   display: block;
   color: var(--rh-ink-2);
@@ -117,8 +102,23 @@
 .rh-pressing-tools {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 0 8px;
+  align-items: end;
+  gap: 6px 12px;
+}
+
+.rh-pressing-tools > div {
+  display: grid;
+  min-inline-size: 0;
+  gap: 2px;
+  font-size: 0.75rem;
+}
+
+.rh-pressing-tools select {
+  font-size: 1rem;
+}
+
+.rh-pressing-candidate-tools[hidden] {
+  display: none;
 }
 
 .rh-pressing-difference {

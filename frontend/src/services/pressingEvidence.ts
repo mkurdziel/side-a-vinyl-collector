@@ -72,6 +72,21 @@ export function matchesPressingMedium(choice: PressingCandidate, medium: string)
   return !medium || pressingMedia(choice.pressing?.format).includes(medium);
 }
 
+export function pressingReleaseType(format = '') {
+  const parts = formatParts(format).map(part => part.toLowerCase());
+  if (parts.includes('box set')) return 'Box sets';
+  if (parts.some(part => /^(?:maxi[- ]?)?single$/.test(part))) return 'Singles';
+  if (parts.includes('ep')) return 'EPs';
+  if (parts.includes('compilation')) return 'Compilations';
+  if (parts.includes('album') || parts.includes('lp')) return 'Albums / LPs';
+  return '';
+}
+
+export function matchesPressingFilters(choice: PressingCandidate, medium: string, releaseType: string) {
+  return matchesPressingMedium(choice, medium) &&
+    (!releaseType || pressingReleaseType(choice.pressing?.format) === releaseType);
+}
+
 export function pressingFormatFacts(value: string) {
   const parts = formatParts(value);
   const size = parts.find(part => /^\d{1,2}\s*(?:"|″|inch(?:es)?)$/i.test(part));
@@ -183,12 +198,14 @@ export function pressingLabelsDiffer(left?: string, right?: string) {
   return first.length > 0 && second.length > 0 && first.every(label => !second.includes(label));
 }
 
+type PressingClue = { label: string; value: string; sharedNumber?: string };
+
 export function distinguishingPressingClue(
   checked: PressingDetails | null | undefined,
   alternatives: readonly PressingCandidate[],
   evidenceFor: (releaseId: number) => PressingDetails | undefined,
-  { searchedNumber, sampled }: { searchedNumber?: string; sampled?: boolean } = {},
-) {
+  { searchedNumber, sampled, listed }: { searchedNumber?: string; sampled?: boolean; listed?: PressingCandidate } = {},
+): PressingClue | undefined {
   if (!checked) return;
   const rivals = alternatives.map(choice => {
     const evidence = evidenceFor(choice.releaseId);
@@ -211,9 +228,13 @@ export function distinguishingPressingClue(
   }
   if (sampled) return;
 
-  const number = listedCatalogNumbers(checked.catalogNumber).find(value =>
+  const checkedNumbers = listedCatalogNumbers(checked.catalogNumber);
+  const number = checkedNumbers.find(value =>
     rivals.every(rival => rival.numbers.length > 0 && !rival.numbers.includes(catalogNumberKey(value))));
-  if (number) return { label: 'Catalog number', value: number };
+  const selectedNumbers = [...checkedNumbers, ...listedCatalogNumbers(listed?.pressing?.catalogNumber)];
+  if (searchedNumber && listed?.catalogNumberMatch === 'exact') selectedNumbers.unshift(searchedNumber);
+  const sharedNumber = selectedNumbers.find(value => rivals.some(rival => rival.numbers.includes(catalogNumberKey(value))));
+  if (number && !sharedNumber) return { label: 'Catalog number', value: number };
   if (!rivals.length) return;
 
   const normalized = (value?: string) => value?.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -229,6 +250,7 @@ export function distinguishingPressingClue(
       return { label: title, value };
     }
   }
+  if (number) return { label: 'Catalog number', value: number, sharedNumber };
 }
 
 export function preferredCatalogNumber(value?: string, searchedNumber = '') {
