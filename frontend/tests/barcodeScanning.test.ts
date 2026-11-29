@@ -315,12 +315,13 @@ describe('barcode lookup requests', () => {
     await submit();
     expect(addAlbum).not.toHaveBeenCalled();
     await act(async () => picker.findAllByProps({ type: 'radio' })[1].props.onChange());
-    await submit();
+    const saveUncertain = () => act(async () => picker.findByProps({ 'aria-label': 'Save pressing without a distinguishing clue to Wishlist' }).props.onClick());
+    await saveUncertain();
     expect(picker.findAllByProps({ type: 'radio' })[1].props.checked).toBe(true);
     expect(picker.findByProps({ role: 'alert' }).children).toEqual(['Could not save. Try again.']);
     expect(addAlbum).toHaveBeenLastCalledWith({ artist: 'Portishead', album: 'Dummy', discogsId: 19,
       coverImageUrl: 'https://example.test/cover.jpg', barcode: '0602537340436', status: 'wishlist', applyCatalogReference: true, allowUndo: true });
-    await submit();
+    await saveUncertain();
     expect(renderer!.root.findAllByProps({ type: 'radio' })).toHaveLength(0);
     expect(focused).toHaveBeenLastCalledWith('Open saved album');
     expect(JSON.stringify(renderer!.toJSON())).toContain('Discogs release 19');
@@ -366,7 +367,7 @@ describe('barcode lookup requests', () => {
     expect(picker.findAllByProps({ type: 'radio' }).map(choice => [choice.props.value, choice.props.checked]))
       .toEqual([[29, false], [30, false]]);
     await act(async () => picker.findByProps({ type: 'radio', value: 30 }).props.onChange());
-    await act(async () => picker.props.onSubmit({ preventDefault: vi.fn() }));
+    await act(async () => picker.findByProps({ 'aria-label': 'Save pressing without a distinguishing clue to Collection' }).props.onClick());
     expect(addAlbum).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       artist: 'The Breeders', album: 'Last Splash', discogsId: 30, barcode: '0602537340436', status: 'collection',
     }));
@@ -464,7 +465,7 @@ describe('barcode lookup requests', () => {
     expect(candidate.props.checked).toBe(false);
     await act(async () => candidate.props.onChange());
     await click('Use this pressing');
-    await click('Confirm pressing');
+    await click('Link without a distinguishing clue');
     expect(onSavePressing).toHaveBeenCalledExactlyOnceWith(copy, 18);
     expect(props.onSearchByName).not.toHaveBeenCalled();
     expect(props.onClose).not.toHaveBeenCalled();

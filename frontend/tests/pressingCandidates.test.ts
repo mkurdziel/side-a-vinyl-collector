@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PressingDetails } from '../src/services/api';
 import { PressingCandidates, PressingSelectionSummary, type PressingCandidate } from '../src/components/PressingCandidates';
 import { usePressingPreparation } from '../src/hooks/usePressingPreparation';
-import { createPressingDetailsLoader, sharedCatalogNumber, summarizePressingFormat } from '../src/services/pressingEvidence';
+import { createPressingDetailsLoader, distinguishingPressingClue, sharedCatalogNumber, summarizePressingFormat } from '../src/services/pressingEvidence';
 
 const { getPressingDetails } = vi.hoisted(() => ({ getPressingDetails: vi.fn() }));
 vi.mock('../src/services/api', async importOriginal => ({
@@ -13,6 +13,23 @@ vi.mock('../src/services/api', async importOriginal => ({
 }));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+it('requires a checked clue that separates the pressing from the listed alternatives', () => {
+  const summary = { catalogNumber: 'CAT-1', label: 'Same Label', format: 'Vinyl · LP' };
+  const rival = { releaseId: 2, catalogNumberMatch: 'exact' as const, pressing: summary };
+  const options = { searchedNumber: 'CAT-1' };
+  expect(distinguishingPressingClue(summary, [rival], () => undefined, options)).toBeUndefined();
+  expect(distinguishingPressingClue({ format: 'Vinyl' }, [], () => undefined)).toBeUndefined();
+  expect(distinguishingPressingClue({ catalogNumber: 'CAT-1 · ALT-2' }, [rival], () => undefined, options))
+    .toEqual({ label: 'Catalog number', value: 'ALT-2' });
+  expect(distinguishingPressingClue({ catalogNumber: 'CAT-1 · ALT-2' }, [rival],
+    () => ({ catalogNumber: 'ALT 2' }), options)).toBeUndefined();
+  const checked = { ...summary, matrixRunouts: [{ value: 'ETCH-A1', description: 'Side A' }] };
+  expect(distinguishingPressingClue(checked, [rival], () => undefined, options)).toBeUndefined();
+  expect(distinguishingPressingClue(checked, [rival],
+    () => ({ matrixRunouts: [{ value: 'ETCH-A2', description: 'Runout A' }] }), options))
+    .toEqual({ label: 'Runout · Side A', value: 'ETCH-A1' });
+});
 let renderer: ReturnType<typeof create> | undefined;
 const textOf = (node: ReactTestInstance): string => node.children.map(child => typeof child === 'string' ? child : textOf(child)).join('');
 const button = (label: string) => renderer!.root.findAllByType('button').find(control =>
