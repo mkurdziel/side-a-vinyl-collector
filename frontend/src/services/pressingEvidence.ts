@@ -110,6 +110,16 @@ function listedCatalogNumbers(value?: string) {
   });
 }
 
+export function additionalCatalogNumber(proposed: string | undefined, current: string | undefined, shared: string) {
+  const currentNumbers = listedCatalogNumbers(current).map(catalogNumberKey);
+  if (!currentNumbers.length) return;
+  const sharedKey = catalogNumberKey(shared);
+  return listedCatalogNumbers(proposed).find(number => {
+    const key = catalogNumberKey(number);
+    return key !== sharedKey && !currentNumbers.includes(key);
+  });
+}
+
 export function catalogNumberListKey(value: string) {
   return [...new Set(listedCatalogNumbers(value).map(catalogNumberKey))].sort().join('·');
 }
@@ -159,7 +169,8 @@ export function differingSameSideRunouts(current: readonly Runout[], proposed: r
 
 export function physicalPressingLabels(value = '') {
   // Discogs appends a number to disambiguate label entries with the same name.
-  return value.split('·').map(label => label.trim().replace(/\s+\(\d+\)$/, '')).filter(Boolean);
+  return value.split('·').map(label => label.trim().replace(/\s+\(\d+\)$/, '')).filter(label =>
+    label && !/^(?:distribut(?:or|ion)(?:$|\s*[:–-])|distributed by\b)/i.test(label));
 }
 
 function pressingLabelKeys(value?: string) {
@@ -184,7 +195,7 @@ export function distinguishingPressingClue(
     const pressing = withPressingEvidence(choice, evidence, 'release').pressing;
     const catalog = [choice.pressing?.catalogNumber, evidence?.catalogNumber, choice.catalogNumberMatch === 'exact' && searchedNumber]
       .filter(Boolean).join(' · ');
-    const labels = [...pressingLabelKeys(choice.pressing?.label), ...pressingLabelKeys(evidence?.label)];
+    const labels = [choice.pressing?.label, evidence?.label].filter(Boolean).join(' · ');
     return { pressing, labels, numbers: listedCatalogNumbers(catalog).map(catalogNumberKey), sides: runoutsBySide(pressing?.matrixRunouts ?? []) };
   });
   if (!rivals.length) {
@@ -206,9 +217,8 @@ export function distinguishingPressingClue(
   if (!rivals.length) return;
 
   const normalized = (value?: string) => value?.trim().toLowerCase().replace(/\s+/g, ' ');
-  const label = physicalPressingLabels(checked.label).find(value =>
-    rivals.every(({ labels }) => labels.length > 0 && !labels.includes(runoutKey(value))));
-  if (label) return { label: 'Label', value: label };
+  const [label] = physicalPressingLabels(checked.label);
+  if (label && rivals.every(({ labels }) => pressingLabelsDiffer(checked.label, labels))) return { label: 'Label', value: label };
 
   const chosenFormat = pressingFormatFacts(checked.format ?? '');
   const otherFormats = rivals.map(({ pressing }) => pressingFormatFacts(pressing?.format ?? ''));

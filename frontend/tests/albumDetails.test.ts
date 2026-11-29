@@ -378,6 +378,48 @@ describe('pressing comparison evidence', () => {
     },
   );
 
+  it('requires the proposed catalog alias to be verified for this confirmation only', async () => {
+    const saved = { ...album, discogs_id: 420 };
+    const onSavePressing = vi.fn().mockResolvedValue({ album: { ...saved, discogs_id: 430 }, undoToken: 'receipt' });
+    getPressingDetails.mockImplementation(async id => ({ pressing: {
+      catalogNumber: id === 420 ? 'CAT-20' : 'CAT-20 · CAT-30', format: 'Vinyl · LP', label: 'Shared Label',
+    } }));
+    await act(async () => { renderer = create(createComparison([saved], { lookupChoices: [alternate], onSavePressing })); });
+    await act(async () => choose(430));
+    const start = () => act(async () => button('Use this pressing').props.onClick());
+    const verify = (checked: boolean) => act(async () =>
+      renderer!.root.findByProps({ type: 'checkbox' }).props.onChange({ currentTarget: { checked } }));
+    await start();
+    expect(button('Confirm pressing')).toBeUndefined();
+    expect(button('Replace without a distinguishing clue')).toBeDefined();
+    expect(textOf(renderer!.root)).toContain('My copy shows CAT-30 on the sleeve or label.');
+    await verify(true);
+    expect(button('Confirm pressing')).toBeDefined();
+    await verify(false);
+    expect(button('Confirm pressing')).toBeUndefined();
+    await verify(true);
+    await act(async () => button('Cancel').props.onClick());
+    await start();
+    expect(renderer!.root.findByProps({ type: 'checkbox' }).props.checked).toBe(false);
+    expect(onSavePressing).not.toHaveBeenCalled();
+    await verify(true);
+    await act(async () => button('Confirm pressing').props.onClick());
+    expect(onSavePressing).toHaveBeenCalledExactlyOnceWith(saved, 430);
+  });
+
+  it('does not offer verification of an extra number found only on the saved pressing', async () => {
+    const saved = { ...album, discogs_id: 420 };
+    getPressingDetails.mockImplementation(async id => ({ pressing: {
+      catalogNumber: id === 420 ? 'CAT-20 · CAT-30' : 'CAT-20', format: 'Vinyl · LP', label: 'Shared Label',
+    } }));
+    await act(async () => { renderer = create(createComparison([saved], { lookupChoices: [alternate], onSavePressing: vi.fn() })); });
+    await act(async () => choose(430));
+    await act(async () => button('Use this pressing').props.onClick());
+    expect(renderer!.root.findAllByProps({ type: 'checkbox' })).toHaveLength(0);
+    expect(button('Confirm pressing')).toBeUndefined();
+    expect(button('Replace without a distinguishing clue')).toBeDefined();
+  });
+
   it('blocks replacement while either release is loading and retries only the unavailable evidence', async () => {
     const saved = { ...album, discogs_id: 420 };
     const current = Promise.withResolvers<{ pressing: PressingDetails | null }>();

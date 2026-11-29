@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { usePressingPreparation } from '../hooks/usePressingPreparation';
 import { ApiError, type DiscogsAlbum, type PressingDetails, type SavedTitleMatch } from '../services/api';
-import { catalogNumberKey, catalogNumberListKey, createPressingDetailsLoader, differingSameSideRunouts, distinguishingPressingClue, matchesPressingMedium, physicalPressingLabels, pressingFormatFacts, pressingLabelsDiffer, sharedCatalogNumber, withPressingEvidence } from '../services/pressingEvidence';
+import { additionalCatalogNumber, catalogNumberKey, catalogNumberListKey, createPressingDetailsLoader, differingSameSideRunouts, distinguishingPressingClue, matchesPressingMedium, physicalPressingLabels, pressingFormatFacts, pressingLabelsDiffer, sharedCatalogNumber, withPressingEvidence } from '../services/pressingEvidence';
 import { formatUndoDeadline } from '../services/undoDeadline';
 import { discogsPressingSearch, discogsReleaseSource, savedCatalogSource, savedCopyContext, savedCopyLabel, type CatalogSource } from '../albumDisplay';
 import { ModalDialog } from './ModalDialog';
@@ -61,6 +61,7 @@ type SaveSelection = {
   copyId: number;
   releaseId: number;
   previousRelease: SavedTitleMatch['discogs_id'];
+  verifiedAlias?: string;
   status: 'confirming' | 'saving' | 'failed';
   message?: string;
   changeSelection?: boolean;
@@ -479,17 +480,19 @@ export function PressingComparison({
   const matchingRunouts = differingSameSideRunouts(savedRunouts, lookupRunouts);
   const physicalFields = fieldRows.slice(0, 3).filter(row => row.savedValue && row.lookupValue &&
     (row.label !== 'Catalog number' || !!catalogNumberListKey(row.savedValue) && !!catalogNumberListKey(row.lookupValue)));
-  const differingField = physicalFields.find(row => row.priority === 0 && (row.label !== 'Catalog number' || !sharedNumber))
-    ?? physicalFields.find(row => row.priority === 0);
+  const differingField = physicalFields.find(row => row.priority === 0 && (row.label !== 'Catalog number' || !sharedNumber));
+  const aliasToVerify = sharedNumber && !matchingRunouts && !differingField
+    ? additionalCatalogNumber(lookupPressing?.catalogNumber, savedPressing?.catalogNumber, sharedNumber) : undefined;
+  const aliasVerified = !!aliasToVerify && currentSelection?.verifiedAlias === catalogNumberKey(aliasToVerify);
   const replacementField = differingField ?? physicalFields[0];
   const replacementValue = (value?: string) => replacementField?.label === 'Label'
     ? physicalPressingLabels(value).join(' · ') : value;
-  const replacementNote = !matchingRunouts && differingField?.label === 'Catalog number' && sharedNumber
-    ? `Both listings match ${sharedNumber}. Check whether your copy also shows the additional number.` : undefined;
+  const replacementNote = sharedNumber && !matchingRunouts && !differingField && replacementField?.priority === 0
+    ? `Both listings match ${sharedNumber}.` : undefined;
   const linkingClue = !savedRelease && lookupRelease ? distinguishingPressingClue(lookupPressing,
     candidates.filter(choice => choice.releaseId !== lookupRelease), id => candidateEvidence[id] ?? availableDetails(details[id]),
     { searchedNumber, sampled: !!morePressingsUrl }) : undefined;
-  const inconclusive = savedRelease ? !matchingRunouts && !differingField : !linkingClue;
+  const inconclusive = savedRelease ? !matchingRunouts && !differingField && !aliasVerified : !linkingClue;
   const evidenceException: EvidenceException | undefined = evidencePending ? undefined
     : evidenceFailed ? 'unavailable' : inconclusive ? 'inconclusive' : undefined;
   const exceptionalAction = !reviewSelection && saveStatus !== 'saving' ? evidenceException : undefined;
@@ -704,6 +707,15 @@ export function PressingComparison({
                           details={lookupDetails} busy={busy} onRetry={retryConfirmationDetails} />
                       </dl>
                       {replacementNote && <p className="text-gray-600">{replacementNote}</p>}
+                      {aliasToVerify && !evidencePending && !evidenceFailed && !reviewSelection &&
+                        <label className="flex min-h-11 items-center gap-2 text-sm">
+                          <input type="checkbox" className="size-4 shrink-0 accent-blue-600" checked={aliasVerified} disabled={busy}
+                            onChange={event => {
+                              const verifiedAlias = event.currentTarget.checked ? catalogNumberKey(aliasToVerify) : undefined;
+                              setSaveSelection(current => current ? { ...current, verifiedAlias } : current);
+                            }} />
+                          <span>My copy shows <strong>{aliasToVerify}</strong> on the sleeve or label.</span>
+                        </label>}
                     </div> : <>
                       {selectedEvidence && <PressingSelectionSummary compact id={selectionSummaryId} searchedNumber={searchedNumber}
                         formats={candidates.map(choice => choice.pressing?.format ?? '')} choice={selectedEvidence}

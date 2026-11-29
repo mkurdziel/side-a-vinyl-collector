@@ -36,7 +36,11 @@ it('compares the names printed on the record across listing and release label da
   expect(distinguishingPressingClue(checked, [rival], () => undefined)).toBeUndefined();
   expect(distinguishingPressingClue(checked, [rival], () => ({ label: 'Sunrise Records (6)' }))).toBeUndefined();
   expect(distinguishingPressingClue(checked, [rival], () => ({ label: 'Different listing label' }))).toBeUndefined();
-  expect(distinguishingPressingClue({ label: 'New Label (2)' }, [rival], () => undefined))
+  expect(distinguishingPressingClue({ label: 'Sunrise Records (4) · Another Company' }, [rival], () => undefined))
+    .toBeUndefined();
+  expect(distinguishingPressingClue({ label: 'Distributor: Another Company' }, [rival], () => undefined))
+    .toBeUndefined();
+  expect(distinguishingPressingClue({ label: 'New Label (2) · Distributed by Another Company' }, [rival], () => undefined))
     .toEqual({ label: 'Label', value: 'New Label' });
 });
 
@@ -229,6 +233,33 @@ describe('pressing candidate evidence', () => {
     expect(textOf(renderer!.root)).toContain('Both listings match S-5233.');
     await act(async () => selectByLabel('Second listing').props.onChange({ target: { value: '13837228' } }));
     expect(textOf(preview())).toBe('No confirmed differences in the available facts.');
+  });
+
+  it('selects the exact release from an explicit pair without navigating to its radio', async () => {
+    getPressingDetails.mockResolvedValue({ pressing: null });
+    const choices = [
+      { releaseId: 951, pressing: { label: 'Blue Note' } },
+      { releaseId: 952, pressing: { label: 'Blue Note' } },
+      { releaseId: 953, pressing: { label: 'Contemporary' } },
+    ];
+    const onSelect = vi.fn();
+    const render = (selectedId: number) => createElement(CandidatePicker, { choices, selectedId, onSelect });
+    await act(async () => { renderer = create(render(953)); });
+    await toggleComparison();
+    const second = selectByLabel('Second listing');
+    await act(async () => second.props.onChange({ target: { value: '952' } }));
+    const checked = (id: number) => button(`Select this pressing · Discogs release ${id}`).props['aria-pressed'];
+    expect(checked(951)).toBe(false);
+    expect(checked(952)).toBe(false);
+    expect(textOf(renderer!.root)).toContain('Selected to save · Discogs release 953');
+    await act(async () => {
+      button('Select this pressing · Discogs release 952').props.onClick();
+      renderer!.update(render(952));
+    });
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith(952);
+    expect(checked(952)).toBe(true);
+    expect(checked(951)).toBe(false);
+    expect(selectByLabel('Second listing').props.value).toBe(952);
   });
 
   it('uses physical label names in pair guidance and preserves the source labels in listing details', async () => {
