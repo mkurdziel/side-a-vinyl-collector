@@ -231,6 +231,32 @@ describe('pressing candidate evidence', () => {
     expect(textOf(preview())).toBe('No confirmed differences in the available facts.');
   });
 
+  it('uses physical label names in pair guidance and preserves the source labels in listing details', async () => {
+    const pressing = { catalogNumber: 'PAIR-5', format: 'Vinyl · LP' };
+    const choices = [
+      { releaseId: 951, pressing: { ...pressing, label: 'Blue Note' } },
+      { releaseId: 952, pressing: { ...pressing, label: 'Blue Note (4) · Distributor' } },
+      { releaseId: 953, pressing: { ...pressing, label: 'Contemporary (2)' } },
+    ];
+    getPressingDetails.mockImplementation(async id => ({ pressing: choices.find(choice => choice.releaseId === id)?.pressing }));
+    await act(async () => {
+      renderer = create(createElement(CandidatePicker, { choices, onSelect: vi.fn() }));
+    });
+    await toggleComparison();
+    await act(async () => selectByLabel('Second listing').props.onChange({ target: { value: '952' } }));
+    expect(textOf(renderer!.root.findByType('tbody'))).toContain('Discogs lists no runout markings');
+    expect(textOf(renderer!.root.findByType('tbody'))).not.toContain('LabelDiffers');
+    const details = renderer!.root.findAllByType('details').find(node =>
+      textOf(node.findByType('summary')) === 'Discogs listing details')!;
+    await act(async () => details.props.onToggle({ currentTarget: { open: true } }));
+    const tables = renderer!.root.findAllByType('tbody');
+    expect(textOf(tables[1])).toContain('LabelBlue NoteBlue Note (4) · Distributor');
+    expect(textOf(tables[1])).not.toContain('LabelDiffers');
+    await act(async () => selectByLabel('Second listing').props.onChange({ target: { value: '953' } }));
+    expect(textOf(renderer!.root.findAllByType('tbody')[0])).toContain('LabelDiffersBlue NoteContemporary');
+    expect(textOf(renderer!.root.findAllByType('tbody')[0])).not.toContain('Contemporary (2)');
+  });
+
   it('leads with the matched runout even when both source lists put it third', async () => {
     const summary = { catalogNumber: 'SAME-41', format: 'Vinyl · LP' };
     getPressingDetails.mockImplementation(async id => ({ pressing: { ...summary, matrixRunouts: [

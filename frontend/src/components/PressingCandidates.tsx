@@ -8,8 +8,10 @@ import {
   createPressingDetailsLoader,
   differingSameSideRunouts,
   matchesPressingMedium,
+  physicalPressingLabels,
   preferredCatalogNumber,
   pressingFormatFacts,
+  pressingLabelsDiffer,
   pressingMedia,
   sharedCatalogNumber,
   summarizePressingFormat,
@@ -67,7 +69,7 @@ function summaryField(choice: PressingCandidate, field: OptionField, formats: re
   const value = choiceField(choice, field);
   if (field === 'format') return summarizePressingFormat(value, formats, fieldLimits.format);
   // Discogs search labels may include a long list of company credits.
-  return concisePressingValue(field === 'label' ? value.split(' · ', 1)[0] : value, fieldLimits[field]);
+  return concisePressingValue(field === 'label' ? physicalPressingLabels(value)[0] ?? '' : value, fieldLimits[field]);
 }
 
 function candidateNumber(choice: PressingCandidate, searchedNumber?: string) {
@@ -86,11 +88,17 @@ function candidateLabel(choice: PressingCandidate, searchedNumber: string | unde
 }
 
 function differingFields(choices: readonly PressingCandidate[]) {
-  return new Set(optionFields.filter(field => (
-    field === 'format'
-      ? (['format', 'size', 'type', 'mix', 'speed'] as const).some(key => hasKnownDifference(choices.map(choice => pressingFormatFacts(choiceField(choice, field))[key])))
-      : hasKnownDifference(choices.map(choice => choiceField(choice, field)))
-  )));
+  return new Set(optionFields.filter(field => {
+    const values = choices.map(choice => choiceField(choice, field));
+    if (field === 'format') {
+      const formats = values.map(pressingFormatFacts);
+      return (['format', 'size', 'type', 'mix', 'speed'] as const).some(key => hasKnownDifference(formats.map(format => format[key])));
+    }
+    if (field === 'label') {
+      return values.some((value, index) => values.slice(index + 1).some(other => pressingLabelsDiffer(value, other)));
+    }
+    return hasKnownDifference(values);
+  }));
 }
 
 function hasKnownDifference(values: readonly string[]) {
@@ -112,22 +120,25 @@ const comparisonFacts = [
   { label: 'Record type', read: (choice: PressingCandidate) => pressingFormatFacts(choiceField(choice, 'format')).type },
   { label: 'Speed', read: (choice: PressingCandidate) => pressingFormatFacts(choiceField(choice, 'format')).speed },
   { label: pressingFieldLabels.label, read: (choice: PressingCandidate) => summaryField(choice, 'label'),
-    readFull: (choice: PressingCandidate) => choiceField(choice, 'label').split(' · ', 1)[0] },
+    readFull: (choice: PressingCandidate) => choiceField(choice, 'label'),
+    physicalValue: (value: string) => physicalPressingLabels(value).join(' · '),
+    differs: ([left, right]: readonly string[]) => pressingLabelsDiffer(left, right) },
   { label: pressingFieldLabels.country, read: (choice: PressingCandidate) => choiceField(choice, 'country') },
   { label: pressingFieldLabels.year, read: (choice: PressingCandidate) => choiceField(choice, 'year') },
   { label: pressingFieldLabels.catalogNumber, read: candidateNumber,
     readFull: (choice: PressingCandidate) => choiceField(choice, 'catalogNumber').split('·')
       .map(number => preferredCatalogNumber(number)).filter(Boolean).join(' · '),
-    compare: catalogNumberListKey },
+    differs: (values: readonly string[]) => hasKnownDifference(values.map(catalogNumberListKey)) },
 ];
 
 function comparisonRows(left: PressingCandidate, right?: PressingCandidate, searchedNumber?: string, showAll = false, includeListedFormat = false) {
   const choices = right ? [left, right] : [left];
-  const rows = comparisonFacts.map(({ label, read, readFull, compare }) => {
+  const rows = comparisonFacts.map(({ label, read, readFull, physicalValue, differs: compare }) => {
     const compact = choices.map(choice => read(choice, searchedNumber));
     const full = readFull ? choices.map(readFull) : compact;
-    const differs = hasKnownDifference(compare ? full.map(compare) : full);
-    return { label, values: showAll || differs ? full : compact, differs };
+    const differs = compare ? compare(full) : hasKnownDifference(full);
+    const prominent = physicalValue ? full.map(physicalValue) : full;
+    return { label, values: showAll ? full : differs ? prominent : compact, differs };
   });
   const formats = choices.map(choice => choiceField(choice, 'format'));
   const qualifiersDiffer = !!right && formats.every(Boolean) && new Set(formats.map(formatQualifiers)).size > 1;

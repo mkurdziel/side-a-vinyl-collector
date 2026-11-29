@@ -157,9 +157,19 @@ export function differingSameSideRunouts(current: readonly Runout[], proposed: r
   }
 }
 
-function physicalLabels(value = '') {
+export function physicalPressingLabels(value = '') {
   // Discogs appends a number to disambiguate label entries with the same name.
   return value.split('·').map(label => label.trim().replace(/\s+\(\d+\)$/, '')).filter(Boolean);
+}
+
+function pressingLabelKeys(value?: string) {
+  return physicalPressingLabels(value).map(runoutKey);
+}
+
+export function pressingLabelsDiffer(left?: string, right?: string) {
+  const first = pressingLabelKeys(left);
+  const second = pressingLabelKeys(right);
+  return first.length > 0 && second.length > 0 && first.every(label => !second.includes(label));
 }
 
 export function distinguishingPressingClue(
@@ -174,7 +184,7 @@ export function distinguishingPressingClue(
     const pressing = withPressingEvidence(choice, evidence, 'release').pressing;
     const catalog = [choice.pressing?.catalogNumber, evidence?.catalogNumber, choice.catalogNumberMatch === 'exact' && searchedNumber]
       .filter(Boolean).join(' · ');
-    const labels = [...physicalLabels(choice.pressing?.label), ...physicalLabels(evidence?.label)].map(label => runoutKey(label));
+    const labels = [...pressingLabelKeys(choice.pressing?.label), ...pressingLabelKeys(evidence?.label)];
     return { pressing, labels, numbers: listedCatalogNumbers(catalog).map(catalogNumberKey), sides: runoutsBySide(pressing?.matrixRunouts ?? []) };
   });
   if (!rivals.length) {
@@ -196,7 +206,7 @@ export function distinguishingPressingClue(
   if (!rivals.length) return;
 
   const normalized = (value?: string) => value?.trim().toLowerCase().replace(/\s+/g, ' ');
-  const label = physicalLabels(checked.label).find(value =>
+  const label = physicalPressingLabels(checked.label).find(value =>
     rivals.every(({ labels }) => labels.length > 0 && !labels.includes(runoutKey(value))));
   if (label) return { label: 'Label', value: label };
 
