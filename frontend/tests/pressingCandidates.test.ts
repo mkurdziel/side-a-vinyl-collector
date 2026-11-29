@@ -30,6 +30,16 @@ it('requires a checked clue that separates the pressing from the listed alternat
     () => ({ matrixRunouts: [{ value: 'ETCH-A2', description: 'Runout A' }] }), options))
     .toEqual({ label: 'Runout · Side A', value: 'ETCH-A1' });
 });
+it('compares the names printed on the record across listing and release label data', () => {
+  const rival = { releaseId: 2, pressing: { label: 'Sunrise Records' } };
+  const checked = { label: 'Sunrise Records (4)' };
+  expect(distinguishingPressingClue(checked, [rival], () => undefined)).toBeUndefined();
+  expect(distinguishingPressingClue(checked, [rival], () => ({ label: 'Sunrise Records (6)' }))).toBeUndefined();
+  expect(distinguishingPressingClue(checked, [rival], () => ({ label: 'Different listing label' }))).toBeUndefined();
+  expect(distinguishingPressingClue({ label: 'New Label (2)' }, [rival], () => undefined))
+    .toEqual({ label: 'Label', value: 'New Label' });
+});
+
 let renderer: ReturnType<typeof create> | undefined;
 const textOf = (node: ReactTestInstance): string => node.children.map(child => typeof child === 'string' ? child : textOf(child)).join('');
 const button = (label: string) => renderer!.root.findAllByType('button').find(control =>
