@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { usePressingPreparation } from '../hooks/usePressingPreparation';
 import { ApiError, type DiscogsAlbum, type PressingDetails, type SavedTitleMatch } from '../services/api';
-import { additionalCatalogNumber, catalogNumberKey, catalogNumberListKey, createPressingDetailsLoader, differingSameSideRunouts, distinguishingPressingClue, matchesPressingMedium, physicalPressingLabels, pressingFormatFacts, pressingLabelsDiffer, sharedCatalogNumber, withPressingEvidence } from '../services/pressingEvidence';
+import { additionalCatalogNumber, catalogNumberKey, catalogNumberListKey, createPressingDetailsLoader, differingSameSideRunouts, distinguishingPressingClue, matchesPressingFilters, physicalPressingLabels, pressingFormatFacts, pressingLabelsDiffer, sharedCatalogNumber, withPressingEvidence } from '../services/pressingEvidence';
 import { formatUndoDeadline } from '../services/undoDeadline';
 import { discogsPressingSearch, discogsReleaseSource, savedCatalogSource, savedCopyContext, savedCopyLabel, type CatalogSource } from '../albumDisplay';
 import { ModalDialog } from './ModalDialog';
@@ -258,11 +258,11 @@ export function PressingComparison({
     : lookupStatus ? 'saved-album' : lookup?.source?.url ?? lookup?.releaseId ?? title;
   const reviewKey = JSON.stringify(['saved', matches.map(copy => copy.id).sort((a, b) => a - b), lookupKey]);
   const preparation = usePressingPreparation(reviewKey, candidates, candidateEvidence);
-  const { medium } = preparation;
+  const { medium, releaseType } = preparation;
   const candidate = candidates.find(choice => choice.releaseId === candidateId);
   const previewCandidate = candidate ?? (candidates.length === 1 ? candidates[0] : undefined);
-  const selectionOutsideMedia = candidates.length > 1 && !!candidate &&
-    !matchesPressingMedium(withPressingEvidence(candidate, candidateEvidence[candidate.releaseId]), medium);
+  const selectionOutsideFilters = candidates.length > 1 && !!candidate &&
+    !matchesPressingFilters(withPressingEvidence(candidate, candidateEvidence[candidate.releaseId]), medium, releaseType);
   const activeLookup = previewCandidate ?? (candidates.length === 0 ? lookup : undefined);
   const catalogArtist = candidate?.artist ?? lookup?.artist ?? candidates[0]?.artist;
   const selected = availableCopies.find(copy => copy.id === selectedId) ?? availableCopies[0];
@@ -394,7 +394,7 @@ export function PressingComparison({
   };
 
   const save = async (exception?: EvidenceException) => {
-    if (!selected || !candidate || !onSavePressing || !saveSelection || !saveStatus || busy || alreadySaved || saving.current || lookupPending || selectionOutsideMedia) return;
+    if (!selected || !candidate || !onSavePressing || !saveSelection || !saveStatus || busy || alreadySaved || saving.current || lookupPending || selectionOutsideFilters) return;
     if (saveSelection.changeSelection) {
       const choices = candidateRegion.current;
       const choice = choices?.querySelector<HTMLInputElement>('input[type="radio"]:checked:not(:disabled)')
@@ -652,7 +652,7 @@ export function PressingComparison({
                 savedEvidenceState={savedRelease && !savedDetails ? 'pending' : savedDetails?.status === 'failed' ? 'unavailable' : undefined}
                 selectedEvidence={lookupPressing}
                 selectedEvidenceState={lookupRelease && !lookupDetails ? 'pending' : lookupDetails?.status === 'failed' ? 'unavailable' : undefined}
-                disabled={busy || lookupPending} preparation={preparation} onChangeMedium={() => setSaveSelection(undefined)}
+                disabled={busy || lookupPending} preparation={preparation} onChangeFilters={() => setSaveSelection(undefined)}
                 uncertainAction={offerKeepPressing ? (savedRelease ? 'If you’re unsure, keep the current pressing.' : 'If you’re unsure, leave the pressing unconfirmed.') : undefined}
                 loadDetails={loadPressingDetails} onReadEvidence={recordCandidateEvidence} onReviewClue={recordReviewClue}
                 morePressingsUrl={morePressingsUrl}
@@ -750,11 +750,11 @@ export function PressingComparison({
                 <>
                   {selectedEvidence && <PressingSelectionSummary identityOnly id={selectionSummaryId} searchedNumber={searchedNumber}
                     choice={selectedEvidence} clue={reviewClues[selectedEvidence.releaseId]} />}
-                  {selectionOutsideMedia && <p role="status" className="text-xs text-gray-600">The selected pressing is outside the {medium} filter. Show it in All media or choose another pressing.</p>}
+                  {selectionOutsideFilters && <p role="status" className="text-xs text-gray-600">The selected pressing is outside the current filters. Show it or choose another pressing.</p>}
                   {alreadySaved && !savedReleaseChanged && <p className="text-sm text-gray-600">This pressing is already saved.</p>}
                   <div className="rh-pressing-review__actions">
                     {keepPressing}
-                    {candidate && !lookupPending && !alreadySaved && !selectionOutsideMedia && <button ref={saveTrigger} type="button"
+                    {candidate && !lookupPending && !alreadySaved && !selectionOutsideFilters && <button ref={saveTrigger} type="button"
                       className="rh-primary-action px-3 text-sm font-semibold" aria-disabled={busy}
                       aria-describedby={morePressingsUrl ? `${selectionSummaryId} ${sampleNoticeId}` : selectionSummaryId}
                       onClick={() => {

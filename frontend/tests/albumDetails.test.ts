@@ -248,9 +248,9 @@ describe('pressing comparison evidence', () => {
     await act(async () => mediaFilter().props.onChange({ target: { value: 'CD' } }));
     expect(button('Replace without a distinguishing clue')).toBeUndefined();
     expect(button('Use this pressing')).toBeUndefined();
-    expect(textOf(renderer!.root)).toContain('The selected pressing is outside the CD filter.');
+    expect(textOf(renderer!.root)).toContain('The selected pressing is outside the current filters.');
     expect(onSavePressing).not.toHaveBeenCalled();
-    await act(async () => button('Show selected pressing in All media').props.onClick());
+    await act(async () => button('Show selected pressing').props.onClick());
     expect(radio(410).props.checked).toBe(true);
     expect(button('Use this pressing')).toBeDefined();
     expect(button('Confirm pressing')).toBeUndefined();
@@ -807,7 +807,7 @@ describe('saving a new catalog pressing', () => {
     await act(async () => button('Compare listings').props.onClick());
     const first = renderer!.root.findByProps({ type: 'radio', value: 410 });
     const second = renderer!.root.findByProps({ type: 'radio', value: options[1].discogsId });
-    await act(async () => button('Find release 410').props.onClick());
+    await act(async () => button('Show release 410 in list').props.onClick());
     expect(first.props.checked).toBe(false);
     expect(button('Save pressing').props['aria-disabled']).toBe(true);
     expect(textOf(first.parent!)).toContain('Runout · Side A · A-410 ETCHED');
@@ -821,6 +821,44 @@ describe('saving a new catalog pressing', () => {
     expect(textOf(summary)).toContain('Check your copy · Runout · Side A · A-410 ETCHED');
     await act(async () => renderer!.root.findByType('form').props.onSubmit({ preventDefault: vi.fn() }));
     expect(onSave).toHaveBeenCalledExactlyOnceWith(options[0]);
+  });
+
+  it('requires a copy check before ordinary new exact save when the sole clue is an additional catalog number', async () => {
+    const shared = { catalogNumber: 'MAIN-1', label: 'Same Label', format: 'Vinyl · LP' };
+    const choices = releases.slice(0, 2).map(release => ({ ...release, pressing: shared }));
+    getPressingDetails.mockImplementation(async id => ({ pressing: id === 410
+      ? { ...shared, catalogNumber: 'MAIN-1 · EXTRA-2' } : shared }));
+    const onSave = vi.fn().mockResolvedValue(true);
+    await act(async () => {
+      renderer = create(createPicker({
+        album: { ...choices[0], pressingChoices: choices },
+        searchedNumber: 'MAIN-1',
+        onSave,
+        onSaveWithoutPressing: vi.fn(),
+      }));
+    });
+    const choose = (id: number) => act(async () => renderer!.root.findByProps({ type: 'radio', value: id }).props.onChange());
+    const submit = () => act(async () => renderer!.root.findByType('form').props.onSubmit({ preventDefault: vi.fn() }));
+    const verify = (checked: boolean) => act(async () =>
+      renderer!.root.findByProps({ type: 'checkbox' }).props.onChange({ currentTarget: { checked } }));
+    await choose(410);
+    expect(textOf(renderer!.root.findByType('footer'))).toContain('My copy also shows EXTRA-2');
+    expect(button('Save pressing')).toBeUndefined();
+    expect(button('Save pressing without a distinguishing clue').props.type).toBe('button');
+    await submit();
+    expect(onSave).not.toHaveBeenCalled();
+    await verify(true);
+    expect(button('Save pressing').props.type).toBe('submit');
+    await verify(false);
+    await submit();
+    expect(onSave).not.toHaveBeenCalled();
+    await verify(true);
+    await choose(420);
+    await choose(410);
+    expect(renderer!.root.findByProps({ type: 'checkbox' }).props.checked).toBe(false);
+    await verify(true);
+    await submit();
+    expect(onSave).toHaveBeenCalledExactlyOnceWith(choices[0]);
   });
 
   it('blocks form submission for a retained selection outside the active media filter', async () => {
@@ -842,7 +880,7 @@ describe('saving a new catalog pressing', () => {
     expect(button('Save album only').props['aria-disabled']).toBe(false);
     await act(async () => submit());
     expect(onSave).not.toHaveBeenCalled();
-    await act(async () => button('Show selected pressing in All media').props.onClick());
+    await act(async () => button('Show selected pressing').props.onClick());
     expect(button('Save pressing').props['aria-disabled']).toBe(false);
     await act(async () => submit());
     expect(onSave).toHaveBeenCalledExactlyOnceWith(choices[0]);
