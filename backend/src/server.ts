@@ -12,9 +12,12 @@ import * as imageController from './controllers/imageController';
 import * as discogsController from './controllers/discogsController';
 import * as coverArtController from './controllers/coverArtController';
 import backupRoutes from './routes/backup';
+import { createMcpRouter } from './mcp/router';
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+
+app.use('/mcp', morgan('dev'), createMcpRouter(process.env.MCP_BEARER_TOKEN));
 
 // Middleware
 // CORS - optional, only enabled if CORS_ORIGIN is set

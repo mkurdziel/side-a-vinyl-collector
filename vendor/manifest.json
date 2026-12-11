@@ -21,8 +21,8 @@
     }
   ],
   "inputs": {
-    "backend/package.json": "81ffeddf1a044b74325987e972fb62c9ac18ccf699e9892a4db8dc648b006205",
-    "backend/bun.lock": "b09240f8d63f7301578e383731c26da182665572fd3e136e95318ed774526e52",
+    "backend/package.json": "d392abbd3739e5db1efdbc3e746b47c9461a3c51164c182c5771c34e95385866",
+    "backend/bun.lock": "ac3ad0de9a70d4a18be12733e61ce03f40931fb09c7c11889ce0b90a818ab41e",
     "frontend/package.json": "7b1799d70ff281df2c9eb52112bc1a69d4851cb72ca3b05c3fc1a067fb47ce41",
     "frontend/bun.lock": "62496f27bf0939f1d2d72748062e4c6292b4ea4d9d1eb849881795b567d7e4e5"
   },
@@ -452,6 +452,17 @@
       "license": "Apache-2.0"
     },
     {
+      "name": "@hono/node-server",
+      "version": "2.1.11",
+      "integrity": "sha512-KzKz9vl4vvr1vgLHamj+g5uonbrj5NwAdO3yzOS6cd2HjALVeOgTgeZOyAzNxejbkfOOPIcvuf/Tg8l1pEFLog==",
+      "url": "https://registry.npmjs.org/@hono/node-server/-/node-server-2.1.11.tgz",
+      "file": "npm/@hono+node-server-2.1.11-a0b75754923a.tgz",
+      "projects": [
+        "backend"
+      ],
+      "license": "MIT"
+    },
+    {
       "name": "@humanfs/core",
       "version": "0.19.2",
       "integrity": "sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==",
@@ -818,6 +829,17 @@
       "integrity": "sha512-m9/5YGR18lIwxSFDwfE3oA7bWuq9kdau6ugN4H2rJeyhFQZcG9AgSHkQtSD15a8WvTgfz9aikZMrKPHvbpqFiw==",
       "url": "https://registry.npmjs.org/@kwsites/file-exists/-/file-exists-1.1.1.tgz",
       "file": "npm/@kwsites+file-exists-1.1.1-05caa3136cae.tgz",
+      "projects": [
+        "backend"
+      ],
+      "license": "MIT"
+    },
+    {
+      "name": "@modelcontextprotocol/sdk",
+      "version": "1.32.2",
+      "integrity": "sha512-SWsVtH/0vULSQStoZ6xxH2K09Li8fXYTMC64ZeogCdpZ3XSi1eCPOByV1OpuJxuI3OcmHhosDWYyii07tpPsLw==",
+      "url": "https://registry.npmjs.org/@modelcontextprotocol/sdk/-/sdk-1.32.2.tgz",
+      "file": "npm/@modelcontextprotocol+sdk-1.32.2-7f0fb05797bf.tgz",
       "projects": [
         "backend"
       ],
@@ -1941,6 +1963,28 @@
       "license": "MIT"
     },
     {
+      "name": "ajv",
+      "version": "8.20.0",
+      "integrity": "sha512-Thbli+OlOj+iMPYFBVBfJ3OmCAnaSyNn4M1vz9T6Gka5Jt9ba/HIR56joy65tY6kx/FCF5VXNB819Y7/GUrBGA==",
+      "url": "https://registry.npmjs.org/ajv/-/ajv-8.20.0.tgz",
+      "file": "npm/ajv-8.20.0-bb29bea6d3cb.tgz",
+      "projects": [
+        "backend"
+      ],
+      "license": "MIT"
+    },
+    {
+      "name": "ajv-formats",
+      "version": "3.0.1",
+      "integrity": "sha512-8iUql50EUR+uUcdRQ3HDqa6EVyo3docL8g5WJ3FNcWmu62IbkGUue/pEyLBW8VGKKucTPgqeks4fIU1DA4yowQ==",
+      "url": "https://registry.npmjs.org/ajv-formats/-/ajv-formats-3.0.1.tgz",
+      "file": "npm/ajv-formats-3.0.1-218a2e55b456.tgz",
+      "projects": [
+        "backend"
+      ],
+      "license": "MIT"
+    },
+    {
       "name": "ansi-regex",
       "version": "5.0.1",
       "integrity": "sha512-quJQXlTSUGL2LH9SUXo8VwsY4soanhgo6LNSm84E1LBcE8s3O0wpdiRzyR9z/ZZJMlMWv37qOOb9pdJlMUEKFQ==",
@@ -2551,11 +2595,25 @@
     },
     {
       "name": "content-type",
+      "version": "1.0.5",
+      "integrity": "sha512-nTjqfcBFEipKdXCv4YDQWCfmcLZKm81ldF0pAopTvyrFGVbcR6P/VAAd5G7N+0tTr8QqiU0tFadD6FK4NtJwOA==",
+      "url": "https://registry.npmjs.org/content-type/-/content-type-1.0.5.tgz",
+      "file": "npm/content-type-1.0.5-fce55914bd02.tgz",
+      "projects": [
+        "backend"
+      ],
+      "license": "MIT"
+    },
+    {
+      "name": "content-type",
       "version": "2.1.0",
       "integrity": "sha512-mj7UPXE0jaqaOsukNZRUEfEi2AcL7C/vwmwcHV0O97eO1E1pxBZuyjlZrx5seTaNBg1U6+o35wpa35Qfcc+7ag==",
       "url": "https://registry.npmjs.org/content-type/-/content-type-2.1.0.tgz",
       "file": "npm/content-type-2.1.0-5418fa28115f.tgz",
       "projects": [
+        "backend",
+        "backend",
+        "backend",
         "backend"
       ],
       "license": "MIT"
@@ -2689,6 +2747,17 @@
       "file": "npm/cross-spawn-7.0.6-4674b3ff2d27.tgz",
       "projects": [
         "frontend"
+      ],
+      "license": "MIT"
+    },
+    {
+      "name": "cross-spawn",
+      "version": "7.1.2",
+      "integrity": "sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==",
+      "url": "https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.1.2.tgz",
+      "file": "npm/cross-spawn-7.1.2-b05d1a6a3d18.tgz",
+      "projects": [
+        "backend"
       ],
       "license": "MIT"
     },
@@ -3182,6 +3251,28 @@
       "license": "Apache-2.0"
     },
     {
+      "name": "eventsource",
+      "version": "3.0.7",
+      "integrity": "sha512-CRT1WTyuQoD771GW56XEZFQ/ZoSfWid1alKGDYMmkt2yl8UXrVR4pspqWNEcqKvVIzg6PAltWjxcSSPrboA4iA==",
+      "url": "https://registry.npmjs.org/eventsource/-/eventsource-3.0.7.tgz",
+      "file": "npm/eventsource-3.0.7-3a668837ff7c.tgz",
+      "projects": [
+        "backend"
+      ],
+      "license": "MIT"
+    },
+    {
+      "name": "eventsource-parser",
+      "version": "3.1.1",
+      "integrity": "sha512-EKN1vKAMcZ8MlYMpaNuxN6R9yakzH6uajHcHVTqWJzvu5pWw9DyhbP35HH8MVBQ+dZjAfDxk+A8NiR9KWaXiyQ==",
+      "url": "https://registry.npmjs.org/eventsource-parser/-/eventsource-parser-3.1.1.tgz",
+      "file": "npm/eventsource-parser-3.1.1-382a746ac23a.tgz",
+      "projects": [
+        "backend"
+      ],
+      "license": "MIT"
+    },
+    {
       "name": "expect-type",
       "version": "1.4.0",
       "integrity": "sha512-KfYbmpRm0VbLjEvVa9yGwCi9GI34xvi7A/HXYWQO65CSD2u3MczUJSuwXKFIxlGsgBQizV9q5J9NHj4VG0n+pA==",
@@ -3216,12 +3307,24 @@
       "license": "MIT"
     },
     {
+      "name": "express-rate-limit",
+      "version": "8.7.6",
+      "integrity": "sha512-dJhOEVq65pkGdDvM1sw/w8FbZTC+zvbfK53sW/7wXLnIaNw6p9lD9R5jz87T1XAyOKrxU8ICDlibW9VvlZ9p4Q==",
+      "url": "https://registry.npmjs.org/express-rate-limit/-/express-rate-limit-8.7.6.tgz",
+      "file": "npm/express-rate-limit-8.7.6-3adf8376c065.tgz",
+      "projects": [
+        "backend"
+      ],
+      "license": "MIT"
+    },
+    {
       "name": "fast-deep-equal",
       "version": "3.1.3",
       "integrity": "sha512-f3qQ9oQy9j2AhBe/H9VC91wLmKBCCU/gDOnKNAYG5hswO7BLKj09Hc5HYNz9cGI++xlpDCIgDaitVs03ATR84Q==",
       "url": "https://registry.npmjs.org/fast-deep-equal/-/fast-deep-equal-3.1.3.tgz",
       "file": "npm/fast-deep-equal-3.1.3-130284400fd3.tgz",
       "projects": [
+        "backend",
         "frontend"
       ],
       "license": "MIT"
@@ -3280,6 +3383,17 @@
         "backend"
       ],
       "license": "Unlicense"
+    },
+    {
+      "name": "fast-uri",
+      "version": "3.1.9",
+      "integrity": "sha512-hS/0Wt3Ya043oKXs0sIxrMpKQITXhMLIrVAKKXi4gozGC9v7YRWVnXIZzjNPTO02M9BdxLCWqK1yRXgNziVyJQ==",
+      "url": "https://registry.npmjs.org/fast-uri/-/fast-uri-3.1.9.tgz",
+      "file": "npm/fast-uri-3.1.9-0e14222fb85a.tgz",
+      "projects": [
+        "backend"
+      ],
+      "license": "BSD-3-Clause"
     },
     {
       "name": "fdir",
@@ -3671,6 +3785,17 @@
       "license": "MIT"
     },
     {
+      "name": "hono",
+      "version": "4.13.24",
+      "integrity": "sha512-p981GJXImXdtToFBi2P9SiopUeDDqGiFYj/J29F0bNw9QiiTS/pyU5MwA2VhJCOdg0BD9rCamVrxVSv23PxPeg==",
+      "url": "https://registry.npmjs.org/hono/-/hono-4.13.24.tgz",
+      "file": "npm/hono-4.13.24-2a8db05f678e.tgz",
+      "projects": [
+        "backend"
+      ],
+      "license": "MIT"
+    },
+    {
       "name": "hookified",
       "version": "1.15.1",
       "integrity": "sha512-MvG/clsADq1GPM2KGo2nyfaWVyn9naPiXrqIe4jYjXNZQt238kWyOGrsyc/DmRAQ+Re6yeo6yX/yoNCG5KAEVg==",
@@ -3803,6 +3928,17 @@
       "license": "MIT"
     },
     {
+      "name": "ip-address",
+      "version": "10.7.7",
+      "integrity": "sha512-He15rAs4jip5AEAz7XM9L+S6Y8LBMIDj6YewbYuJfmDnOCKWb+3TLOGnHFBTAIW7wpm5ohtZ+Xyo5PEaG+O2vQ==",
+      "url": "https://registry.npmjs.org/ip-address/-/ip-address-10.7.7.tgz",
+      "file": "npm/ip-address-10.7.7-49a7c96f5c02.tgz",
+      "projects": [
+        "backend"
+      ],
+      "license": "MIT"
+    },
+    {
       "name": "ipaddr.js",
       "version": "1.9.1",
       "integrity": "sha512-0KI/607xoxSToH7GjN1FfSbLoU0+btTicjsQSWQlh/hZykN8KpmMf7uYwPW3R+akZ6R/w18ZlXSHBYXiYUPO3g==",
@@ -3909,6 +4045,7 @@
       "url": "https://registry.npmjs.org/isexe/-/isexe-2.0.0.tgz",
       "file": "npm/isexe-2.0.0-79ba717bda3e.tgz",
       "projects": [
+        "backend",
         "frontend"
       ],
       "license": "ISC"
@@ -3921,6 +4058,17 @@
       "file": "npm/jiti-2.7.0-93710e0c70e8.tgz",
       "projects": [
         "frontend"
+      ],
+      "license": "MIT"
+    },
+    {
+      "name": "jose",
+      "version": "6.3.1",
+      "integrity": "sha512-mk93iX+xGxYGLrE4ClUZQ7ejfBIr6BO8ZZJ0/sFHlMAA1lJJRkVTN1eOOf+OWHvX6d0yEAixxyPOE7P6oZhOEg==",
+      "url": "https://registry.npmjs.org/jose/-/jose-6.3.1.tgz",
+      "file": "npm/jose-6.3.1-8548537572c0.tgz",
+      "projects": [
+        "backend"
       ],
       "license": "MIT"
     },
@@ -3989,6 +4137,28 @@
         "frontend"
       ],
       "license": "MIT"
+    },
+    {
+      "name": "json-schema-traverse",
+      "version": "1.0.0",
+      "integrity": "sha512-NM8/P9n3XjXhIZn1lLhkFaACTOURQXjWhV4BA/RnOv8xvgqtqpAX9IO4mRQxSx1Rlo4tqzeqb0sOlruaOy3dug==",
+      "url": "https://registry.npmjs.org/json-schema-traverse/-/json-schema-traverse-1.0.0.tgz",
+      "file": "npm/json-schema-traverse-1.0.0-a9b3685d0b24.tgz",
+      "projects": [
+        "backend"
+      ],
+      "license": "MIT"
+    },
+    {
+      "name": "json-schema-typed",
+      "version": "8.0.2",
+      "integrity": "sha512-fQhoXdcvc3V28x7C7BMs4P5+kNlgUURe2jmUT1T//oBRMDrqy1QPelJimwZGo7Hg9VPV3EQV5Bnq4hbFy2vetA==",
+      "url": "https://registry.npmjs.org/json-schema-typed/-/json-schema-typed-8.0.2.tgz",
+      "file": "npm/json-schema-typed-8.0.2-51e1080641ae.tgz",
+      "projects": [
+        "backend"
+      ],
+      "license": "BSD-2-Clause"
     },
     {
       "name": "json-stable-stringify-without-jsonify",
@@ -4804,6 +4974,7 @@
       "url": "https://registry.npmjs.org/path-key/-/path-key-3.1.1.tgz",
       "file": "npm/path-key-3.1.1-62ac501f074b.tgz",
       "projects": [
+        "backend",
         "frontend"
       ],
       "license": "MIT"
@@ -4939,6 +5110,17 @@
       "projects": [
         "backend",
         "frontend"
+      ],
+      "license": "MIT"
+    },
+    {
+      "name": "pkce-challenge",
+      "version": "5.0.2",
+      "integrity": "sha512-vCc54+qyIfKC5e2UN28AZKElwqjLINgiIV3RKI8pDu93TjaAJoB3QrgMzEBouy8yOKsXVXdAinO1QArJf9x5WA==",
+      "url": "https://registry.npmjs.org/pkce-challenge/-/pkce-challenge-5.0.2.tgz",
+      "file": "npm/pkce-challenge-5.0.2-17deefba8dd3.tgz",
+      "projects": [
+        "backend"
       ],
       "license": "MIT"
     },
@@ -5331,6 +5513,17 @@
       "license": "MIT"
     },
     {
+      "name": "require-from-string",
+      "version": "2.0.2",
+      "integrity": "sha512-Xf0nWe6RseziFMu+Ap9biiUbmplq6S9/p+7w7YXP/JBHhrUDDUhwa+vANyubuqfZWTveU//DYVGsDG7RKL/vEw==",
+      "url": "https://registry.npmjs.org/require-from-string/-/require-from-string-2.0.2.tgz",
+      "file": "npm/require-from-string-2.0.2-c435ea972f51.tgz",
+      "projects": [
+        "backend"
+      ],
+      "license": "MIT"
+    },
+    {
       "name": "retry",
       "version": "0.12.0",
       "integrity": "sha512-9LkiTwjUh6rT555DtE9rTX+BKByPfrMzEAtnlEtdEwr3Nkffwiihqe2bWADg+OQRjt9gl6ICdmB/ZFDCGAtSow==",
@@ -5495,6 +5688,7 @@
       "url": "https://registry.npmjs.org/shebang-command/-/shebang-command-2.0.0.tgz",
       "file": "npm/shebang-command-2.0.0-33502807116a.tgz",
       "projects": [
+        "backend",
         "frontend"
       ],
       "license": "MIT"
@@ -5506,6 +5700,7 @@
       "url": "https://registry.npmjs.org/shebang-regex/-/shebang-regex-3.0.0.tgz",
       "file": "npm/shebang-regex-3.0.0-3aeff4415626.tgz",
       "projects": [
+        "backend",
         "frontend"
       ],
       "license": "MIT"
@@ -6166,6 +6361,7 @@
       "url": "https://registry.npmjs.org/which/-/which-2.0.2.tgz",
       "file": "npm/which-2.0.2-0754a8d74f62.tgz",
       "projects": [
+        "backend",
         "frontend"
       ],
       "license": "ISC"
@@ -6321,9 +6517,21 @@
       "url": "https://registry.npmjs.org/zod/-/zod-4.6.7.tgz",
       "file": "npm/zod-4.6.7-4b1f54122833.tgz",
       "projects": [
+        "backend",
         "frontend"
       ],
       "license": "MIT"
+    },
+    {
+      "name": "zod-to-json-schema",
+      "version": "3.25.2",
+      "integrity": "sha512-O/PgfnpT1xKSDeQYSCfRI5Gy3hPf91mKVDuYLUHZJMiDFptvP41MSnWofm8dnCm0256ZNfZIM7DSzuSMAFnjHA==",
+      "url": "https://registry.npmjs.org/zod-to-json-schema/-/zod-to-json-schema-3.25.2.tgz",
+      "file": "npm/zod-to-json-schema-3.25.2-8f05f7cd9064.tgz",
+      "projects": [
+        "backend"
+      ],
+      "license": "ISC"
     },
     {
       "name": "zod-validation-error",

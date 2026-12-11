@@ -1,0 +1,31 @@
+import { expect, it } from 'vitest';
+import { savedLibrary } from '../../src/mcp/library';
+import { getTestPool } from '../setup/testContainers';
+
+it('pages across saved shelves, filters literal matches, and reads detail for saved albums only', async () => {
+  const pool = getTestPool();
+  const records = await pool.query<{ id: number; title: string }>(`
+    WITH artist AS (INSERT INTO artists (name) VALUES ('Broadcast') RETURNING id)
+    INSERT INTO albums (artist_id, title, year)
+    SELECT artist.id, title, 2005
+    FROM artist CROSS JOIN (VALUES ('Tender Buttons'), ('Future Crayon'), ('Removed')) AS records(title)
+    RETURNING id, title
+  `);
+  const owned = records.rows.find((row) => row.title === 'Tender Buttons')!;
+  const wanted = records.rows.find((row) => row.title === 'Future Crayon')!;
+  const removed = records.rows.find((row) => row.title === 'Removed')!;
+  await pool.query(`
+    INSERT INTO collections (album_id, status, added_at, notes)
+    VALUES ($1, 'collection', '2026-01-01', 'First pressing'), ($2, 'wishlist', '2026-02-01', NULL)
+  `, [owned.id, wanted.id]);
+
+  const first = await savedLibrary.find({ query: 'broadcast', limit: 1, offset: 0 });
+  const second = await savedLibrary.find({ query: 'broadcast', limit: 1, offset: first.nextOffset! });
+  expect(first).toMatchObject({ albums: [{ id: wanted.id, status: 'wishlist' }], nextOffset: 1 });
+  expect(second).toMatchObject({ albums: [{ id: owned.id, status: 'collection' }], nextOffset: null });
+  expect(await savedLibrary.find({ shelf: 'wishlist', query: 'Tender', limit: 20, offset: 0 }))
+    .toEqual({ albums: [], nextOffset: null });
+  expect(await savedLibrary.find({ query: '%', limit: 20, offset: 0 })).toEqual({ albums: [], nextOffset: null });
+  expect(await savedLibrary.get(owned.id)).toMatchObject({ id: owned.id, notes: 'First pressing', year: 2005 });
+  expect(await savedLibrary.get(removed.id)).toBe(null);
+});
