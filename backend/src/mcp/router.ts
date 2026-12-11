@@ -10,6 +10,8 @@ const digest = (value: string) => createHash('sha256').update(value).digest();
 
 const resultText = (text: string) => [{ type: 'text' as const, text }];
 const toolError = (message: string) => ({ isError: true, content: resultText(message) });
+const toolResult = (data: Record<string, unknown>) => ({ structuredContent: data, content: resultText(JSON.stringify(data)) });
+const shelf = z.enum(['collection', 'wishlist']);
 
 const handleBodyError: ErrorRequestHandler = (error, _req, res, next) => {
   if (error.type === 'entity.parse.failed') {
@@ -24,9 +26,7 @@ const handleBodyError: ErrorRequestHandler = (error, _req, res, next) => {
 async function readLibrary(read: () => Promise<Record<string, unknown> | null>) {
   try {
     const data = await read();
-    return data
-      ? { structuredContent: data, content: resultText(JSON.stringify(data)) }
-      : toolError('No saved album has that ID.');
+    return data ? toolResult(data) : toolError('No saved album has that ID.');
   } catch {
     console.error('MCP library read failed');
     return toolError('Side A could not read the library. Try again later.');
@@ -34,14 +34,14 @@ async function readLibrary(read: () => Promise<Record<string, unknown> | null>) 
 }
 
 function createMcpServer(library: typeof savedLibrary) {
-  const server = new McpServer({ name: 'side-a-vinyl-collector', version: '1.0.0' });
+  const server = new McpServer({ name: 'side-a-vinyl-collector', version: '1.1.0' });
 
   server.registerTool('find_albums', {
     title: 'Find saved albums',
     description: 'Browse the collection and wishlist by most recently saved, or filter by a case-insensitive artist or title phrase. Use nextOffset to fetch another page.',
     inputSchema: {
       query: z.string().trim().min(1).max(255).optional().describe('Artist or title phrase. Omit it to browse.'),
-      shelf: z.enum(['collection', 'wishlist']).optional().describe('Omit it to search both shelves.'),
+      shelf: shelf.optional().describe('Omit it to search both shelves.'),
       limit: z.number().int().min(1).max(50).default(20),
       offset: z.number().int().min(0).max(2_147_483_647).default(0),
     },
@@ -57,6 +57,25 @@ function createMcpServer(library: typeof savedLibrary) {
     const album = await library.get(id);
     return album ? { album } : null;
   }));
+
+  server.registerTool('save_album', {
+    title: 'Save an album to Side A',
+    description: 'Add an album to the requested collection or wishlist. An album already on either shelf returns already_saved with its current shelf and ID.',
+    inputSchema: z.strictObject({
+      artist: z.string().trim().min(1).max(255).describe('Artist name as credited on the album.'),
+      title: z.string().trim().min(1).max(255).describe('Album title.'),
+      shelf: shelf.describe('Destination chosen by the user: collection for records owned, wishlist for records wanted.'),
+      year: z.number().int().min(1).max(9999).optional().describe('Release year, if known.'),
+    }),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  }, async (input) => {
+    try {
+      return toolResult(await library.save(input));
+    } catch {
+      console.error('MCP album save failed');
+      return toolError('Side A could not confirm the save. Search the library for the album before trying again.');
+    }
+  });
 
   return server;
 }

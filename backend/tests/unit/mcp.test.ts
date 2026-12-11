@@ -11,6 +11,7 @@ function createTestApp(bearerToken?: string) {
   const library = {
     find: vi.fn().mockResolvedValue({ albums: [album], nextOffset: null }),
     get: vi.fn().mockResolvedValue({ ...album, notes: 'Look for the original.' }),
+    save: vi.fn().mockResolvedValue({ outcome: 'saved', album }),
   };
   const app = request(express().use('/mcp', createMcpRouter(bearerToken, library)));
   function post() {
@@ -34,10 +35,14 @@ describe('Streamable HTTP MCP endpoint', () => {
     await post().auth('incorrect', { type: 'bearer' }).expect(401);
     await post().auth(token, { type: 'bearer' }).set('Origin', 'https://example.test').expect(403);
     await app.get('/mcp').auth(token, { type: 'bearer' }).expect('Allow', 'POST').expect(405);
+    await post().send({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
+      name: 'save_album', arguments: { artist: 'Broadcast', title: 'Tender Buttons', shelf: 'wishlist' },
+    } }).expect(401);
     expect(library.find).not.toHaveBeenCalled();
+    expect(library.save).not.toHaveBeenCalled();
   });
 
-  it('initializes, lists, and calls both read-only tools without a session', async () => {
+  it('initializes, lists the tools, and reads the library without a session', async () => {
     const { rpc, post, library } = createTestApp(token);
     const initialized = await rpc('initialize', {
       protocolVersion: version, capabilities: {}, clientInfo: { name: 'test', version: '1.0.0' },
@@ -53,6 +58,7 @@ describe('Streamable HTTP MCP endpoint', () => {
     expect(list.body.result.tools).toMatchObject([
       { name: 'find_albums', annotations: { readOnlyHint: true } },
       { name: 'get_album', annotations: { readOnlyHint: true } },
+      { name: 'save_album', annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true } },
     ]);
     const found = await rpc('tools/call', {
       name: 'find_albums', arguments: { query: ' Broadcast ', shelf: 'wishlist' },
@@ -81,4 +87,30 @@ describe('Streamable HTTP MCP endpoint', () => {
     const details = await rpc('tools/call', { name: 'get_album', arguments: { id: 404 } }).expect(200);
     expect(details.body.result).toMatchObject({ isError: true, content: [{ text: 'No saved album has that ID.' }] });
   });
+
+  it('saves to the requested shelf and reports the existing shelf on duplicate requests', async () => {
+    const { rpc, library } = createTestApp(token);
+    const save = (shelf: string) => rpc('tools/call', {
+      name: 'save_album', arguments: { artist: ' Broadcast ', title: 'Tender Buttons', shelf, year: 2005 },
+    });
+
+    const added = await save('wishlist').expect(200);
+    expect(library.save).toHaveBeenCalledWith({ artist: 'Broadcast', title: 'Tender Buttons', shelf: 'wishlist', year: 2005 });
+    expect(added.body.result.structuredContent).toMatchObject({ outcome: 'saved', album });
+
+    library.save.mockResolvedValue({ outcome: 'already_saved', album });
+    const duplicate = await save('collection').expect(200);
+    expect(duplicate.body.result.structuredContent).toMatchObject({ outcome: 'already_saved', album });
+  });
+
+  it.each([{}, { shelf: 'archive' }, { shelf: 'wishlist', year: 2.5 }, { shelf: 'collection', discogsId: 123 }])(
+    'rejects invalid save options %j before writing', async (options) => {
+      const { rpc, library } = createTestApp(token);
+      const invalid = await rpc('tools/call', {
+        name: 'save_album', arguments: { artist: 'Broadcast', title: 'Tender Buttons', ...options },
+      }).expect(200);
+      expect(invalid.body.result?.isError ?? invalid.body.error?.code).toBeTruthy();
+      expect(library.save).not.toHaveBeenCalled();
+    },
+  );
 });

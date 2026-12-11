@@ -227,13 +227,14 @@ docker exec vinyl_backend bun run migrate
 
 ## Model Context Protocol (MCP)
 
-The backend serves a read-only Streamable HTTP endpoint at `/mcp` when
+The backend serves an authenticated Streamable HTTP endpoint at `/mcp` when
 `MCP_BEARER_TOKEN` is set. Both Compose setups load the token from `.env`.
 Use a randomly generated secret such as `openssl rand -hex 32` and serve the
 endpoint over HTTPS for remote clients.
 
 - `find_albums` browses both shelves or filters by artist/title and shelf. Pass the returned `nextOffset` to continue paging.
 - `get_album` retrieves a saved album by its Side A ID, including notes and catalog references.
+- `save_album` adds an album by artist and title to the collection or wishlist, with an optional release year. If it is already saved, the tool returns the existing ID and shelf.
 
 Set `SIDE_A_MCP_TOKEN` in the environment where Codex runs, then register the
 server using your backend URL. For local development the command is:

@@ -1,4 +1,5 @@
 import pool from '../config/database';
+import { saveAlbum } from '../controllers/albumController';
 import type { AlbumWithArtist } from '../types';
 
 type SavedAlbum = Pick<AlbumWithArtist,
@@ -10,6 +11,13 @@ export interface LibrarySearch {
   shelf?: SavedAlbum['status'];
   limit: number;
   offset: number;
+}
+
+interface LibrarySave {
+  artist: string;
+  title: string;
+  shelf: SavedAlbum['status'];
+  year?: number;
 }
 
 const savedAlbumsFrom = `
@@ -47,5 +55,13 @@ export const savedLibrary = {
       WHERE albums.id = $1
     `, [id]);
     return rows[0] ?? null;
+  },
+
+  async save({ artist, title, shelf, year }: LibrarySave) {
+    const result = await saveAlbum({ artist, album: title, status: shelf, year });
+    if (!result.album) throw new Error('Saved album was no longer available when read back');
+
+    const { id, artist_name, title: savedTitle, status, year: savedYear } = result.album;
+    return { outcome: result.outcome, album: { id, artist_name, title: savedTitle, status, year: savedYear } };
   },
 };

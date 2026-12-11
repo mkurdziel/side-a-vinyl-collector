@@ -138,10 +138,23 @@ function parseCatalogListing(value: unknown): CatalogListing | null {
   throw new AppError('Choose a valid catalog listing', 400);
 }
 
-export const addAlbum = asyncHandler(async (req: Request, res: Response) => {
+interface AlbumSaveInput {
+  artist?: string;
+  album?: string;
+  year?: number;
+  coverImageUrl?: string;
+  discogsId?: number;
+  barcode?: string;
+  status?: AlbumWithArtist['status'];
+  applyCatalogReference?: boolean;
+  allowUndo?: boolean;
+  catalogListing?: unknown;
+}
+
+export async function saveAlbum(input: AlbumSaveInput) {
   const { artist: artistInput, album: albumInput, year, coverImageUrl, discogsId: releaseId, barcode, status,
-    applyCatalogReference, allowUndo } = req.body;
-  const catalogListing = parseCatalogListing(req.body.catalogListing);
+    applyCatalogReference, allowUndo } = input;
+  const catalogListing = parseCatalogListing(input.catalogListing);
   const discogsId = catalogListing ? null : releaseId;
   const artist = typeof artistInput === 'string' ? artistInput.trim() : '';
   const album = typeof albumInput === 'string' ? albumInput.trim() : '';
@@ -202,8 +215,9 @@ export const addAlbum = asyncHandler(async (req: Request, res: Response) => {
       [albumId, status ?? 'collection'],
     );
     if (!membership.rowCount) {
+      const { rows: [saved] } = await client.query<AlbumWithArtist>(savedAlbumQuery, [albumId]);
       await client.query('ROLLBACK');
-      return res.status(409).json({ error: 'This album is already saved.', status: 'error', existingAlbumId: albumId });
+      return { outcome: 'already_saved' as const, albumId, album: saved };
     }
     await client.query('DELETE FROM album_removal_undo WHERE album_id = $1', [albumId]);
 
@@ -278,14 +292,22 @@ export const addAlbum = asyncHandler(async (req: Request, res: Response) => {
       WHERE albums.id = $1
     `, [albumId]);
 
-    if (undo) res.set('Cache-Control', 'no-store');
-    res.status(201).json({ album: finalResult.rows[0], ...undo });
+    return { outcome: 'saved' as const, album: finalResult.rows[0], undo };
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;
   } finally {
     client.release();
   }
+}
+
+export const addAlbum = asyncHandler(async (req: Request, res: Response) => {
+  const result = await saveAlbum(req.body);
+  if (result.outcome === 'already_saved') {
+    return res.status(409).json({ error: 'This album is already saved.', status: 'error', existingAlbumId: result.albumId });
+  }
+  if (result.undo) res.set('Cache-Control', 'no-store');
+  res.status(201).json({ album: result.album, ...result.undo });
 });
 
 function isShelf(status: unknown): status is 'collection' | 'wishlist' {

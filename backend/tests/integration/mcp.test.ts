@@ -29,3 +29,22 @@ it('pages across saved shelves, filters literal matches, and reads detail for sa
   expect(await savedLibrary.get(owned.id)).toMatchObject({ id: owned.id, notes: 'First pressing', year: 2005 });
   expect(await savedLibrary.get(removed.id)).toBe(null);
 });
+
+it('saves albums to both shelves and returns the original shelf for a concurrent or cross-shelf retry', async () => {
+  const artist = 'MCP Save Fixture';
+  const wanted = await savedLibrary.save({ artist, title: 'Wishlist Fixture', shelf: 'wishlist', year: 2005 });
+  expect(wanted).toMatchObject({ outcome: 'saved', album: { status: 'wishlist', year: 2005 } });
+
+  const collectionInput = { artist, title: 'Collection Fixture', shelf: 'collection' as const };
+  const simultaneous = await Promise.all([savedLibrary.save(collectionInput), savedLibrary.save(collectionInput)]);
+  expect(simultaneous.map(({ outcome }) => outcome).sort()).toEqual(['already_saved', 'saved']);
+  expect(simultaneous[0].album).toEqual(simultaneous[1].album);
+  expect(simultaneous[0].album.status).toBe('collection');
+
+  const requestedOnOtherShelf = await savedLibrary.save({
+    artist: artist.toLowerCase(), title: 'wishlist fixture', shelf: 'collection', year: 2010,
+  });
+  expect(requestedOnOtherShelf).toEqual({ outcome: 'already_saved', album: wanted.album });
+  expect(await savedLibrary.get(wanted.album.id)).toMatchObject({ status: 'wishlist', year: 2005 });
+  expect((await savedLibrary.find({ query: artist, limit: 20, offset: 0 })).albums).toHaveLength(2);
+});
